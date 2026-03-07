@@ -1,3 +1,4 @@
+from hashlib import sha256
 import enum
 from datetime import datetime
 
@@ -16,6 +17,8 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from aiohttp_session import Session
 
 from app.store.database.sqlalchemy_base import BaseModel
 
@@ -45,6 +48,31 @@ class RoundEnum(enum.Enum):
     voting = "voting"
     timeout = "timeout"
     done = "done"
+
+
+class AdminModel(BaseModel):
+    __tablename__ = "admin"
+
+    admin_id: Mapped[int] = mapped_column(
+        Integer,
+        primary_key=True,
+        autoincrement=True,
+    )
+    email: Mapped[str] = mapped_column(
+        String,
+        index=True,
+        unique=True,
+    )
+    password: Mapped[str | None] = mapped_column(
+        String
+    )
+
+    def is_password_valid(self, password: str) -> bool:
+        return self.password == sha256(password.encode()).hexdigest()
+    
+    @classmethod
+    def from_session(cls, session: Session):
+        return cls(admin_id=session['admin']['admin_id'], email=session['admin']['email'])
 
 
 class Chat(BaseModel):
@@ -122,13 +150,12 @@ class Game(BaseModel):
     )
     winner_player_id: Mapped[int | None] = mapped_column(
         Integer,
-        ForeignKey("player.player_id", ondelete="SET NULL"),
+        ForeignKey("player.player_id", ondelete="SET NULL", use_alter=True, name="fk_game_winner_player"),
         nullable=True,
     )
 
     chat: Mapped["Chat"] = relationship(back_populates="games")
-    players: Mapped[list["Player"]] = relationship(back_populates="game", foreign_keys="Player.game_id")
-    words: Mapped[list["Word"]] = relationship(back_populates="game")
+    players: Mapped[list["Player"]] = relationship(back_populates="game", foreign_keys="[Player.game_id]")
     rounds: Mapped[list["Round"]] = relationship(back_populates="game")
     winner: Mapped["Player | None"] = relationship(foreign_keys=[winner_player_id])
 
@@ -164,7 +191,7 @@ class Player(BaseModel):
     )
     eliminated_round_id: Mapped[int | None] = mapped_column(
         Integer,
-        ForeignKey("round.round_id", ondelete="SET NULL"),
+        ForeignKey("round.round_id", ondelete="SET NULL", use_alter=True, name="fk_player_eliminated_round"),
         nullable=True,
     )
 
@@ -228,9 +255,7 @@ class Word(BaseModel):
         CheckConstraint(
             "response_time_ms > 0", name="ck_word_response_time_positive"
         ),
-        Index("ix_word_game", "game_id"),
         Index("ix_word_player", "player_id"),
-        Index("ix_word_game_vote", "game_id", "vote_result"),
     )
 
 

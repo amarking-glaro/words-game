@@ -14,6 +14,7 @@ from aiohttp_session.cookie_storage import EncryptedCookieStorage
 
 from app.store import Store, setup_store
 from app.store.database.database import Database
+from app.store.database.models import AdminModel
 from app.web.config import Config, setup_config
 from app.web.logger import setup_logging
 from app.web.mw import setup_middlewares
@@ -28,6 +29,8 @@ class Application(AiohttpApplication):
 
 
 class Request(AiohttpRequest):
+    admin: AdminModel | None = None
+
     @property
     def app(self) -> Application:
         return super().app()

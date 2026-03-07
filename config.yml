@@ -5,12 +5,12 @@ session:
   secure: false
 admin:
   email: admin@admin.com
-  password: admin
+  password: admin_radmin
 database:
   host: localhost
   port: 5432
   user: bot_user
   password: bot_pass
-  database: bot
+  database: words_bot
 bot:
   polling_timeout: 30

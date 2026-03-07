@@ -13,7 +13,7 @@ class BaseAccessor:
         app.on_startup.append(self.connect)
         app.on_cleanup.append(self.disconnect)
 
-    async def connect(self):
+    async def connect(self, app: "Application"):
         self.logger.info(f"Connecting {self.__class__.__name__}")
         try:
             await self.__on_connect()
@@ -22,7 +22,7 @@ class BaseAccessor:
             self.logger.error(f"Failed to connect {self.__class__.__name__}: {e}")
             raise
 
-    async def disconnect(self):
+    async def disconnect(self, app: "Application"):
         self.logger.info(f"Disconnecting {self.__class__.__name__}")
         try:
             await self.__on_disconnect()

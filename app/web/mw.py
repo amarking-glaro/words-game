@@ -6,6 +6,7 @@ from aiohttp.web_middlewares import middleware
 from aiohttp_apispec import validation_middleware
 from aiohttp_session import get_session
 
+from app.store.database.models import AdminModel
 from app.web.utils import error_json_response
 
 if typing.TYPE_CHECKING:
@@ -21,6 +22,16 @@ HTTP_ERROR_CODES = {
     409: "conflict",
     500: "internal_server_error",
 }
+
+
+@middleware
+async def auth_middleware(request: "Request", handler: typing.Callable):
+    session = await get_session(request)
+    if session:
+        request.admin = AdminModel.from_session(session)
+    else:
+        request.admin = None
+    return await handler(request)
 
 
 @middleware
@@ -50,5 +61,6 @@ async def error_handling_middleware(request: "Request", handler):
 
 
 def setup_middlewares(app: "Application"):
+    app.middlewares.append(auth_middleware)
     app.middlewares.append(error_handling_middleware)
     app.middlewares.append(validation_middleware)
