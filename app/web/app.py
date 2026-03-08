@@ -18,6 +18,7 @@ from app.web.config import Config, setup_config
 from app.web.logger import setup_logging
 from app.web.mw import setup_middlewares
 from app.web.routes import setup_routes
+from app.game import setup_handlers
 
 
 class Application(AiohttpApplication):
@@ -79,4 +80,5 @@ def setup_app(config_path: str) -> Application:
     )
     setup_middlewares(app)
     setup_store(app)
+    setup_handlers(app)
     return app
