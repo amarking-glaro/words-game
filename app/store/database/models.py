@@ -1,6 +1,8 @@
 import enum
 from datetime import datetime
+from hashlib import sha256
 
+from aiohttp_session import Session
 from sqlalchemy import (
     BigInteger,
     Boolean,
@@ -45,6 +47,32 @@ class RoundEnum(enum.Enum):
     voting = "voting"
     timeout = "timeout"
     done = "done"
+
+
+class AdminModel(BaseModel):
+    __tablename__ = "admin"
+
+    admin_id: Mapped[int] = mapped_column(
+        Integer,
+        primary_key=True,
+        autoincrement=True,
+    )
+    email: Mapped[str] = mapped_column(
+        String,
+        index=True,
+        unique=True,
+    )
+    password: Mapped[str | None] = mapped_column(String)
+
+    def is_password_valid(self, password: str) -> bool:
+        return self.password == sha256(password.encode()).hexdigest()
+
+    @classmethod
+    def from_session(cls, session: Session):
+        return cls(
+            admin_id=session["admin"]["admin_id"],
+            email=session["admin"]["email"],
+        )
 
 
 class Chat(BaseModel):
@@ -122,15 +150,23 @@ class Game(BaseModel):
     )
     winner_player_id: Mapped[int | None] = mapped_column(
         Integer,
-        ForeignKey("player.player_id", ondelete="SET NULL"),
+        ForeignKey(
+            "player.player_id",
+            ondelete="SET NULL",
+            use_alter=True,
+            name="fk_game_winner_player",
+        ),
         nullable=True,
     )
 
     chat: Mapped["Chat"] = relationship(back_populates="games")
-    players: Mapped[list["Player"]] = relationship(back_populates="game", foreign_keys="Player.game_id")
-    words: Mapped[list["Word"]] = relationship(back_populates="game")
+    players: Mapped[list["Player"]] = relationship(
+        back_populates="game", foreign_keys="[Player.game_id]"
+    )
     rounds: Mapped[list["Round"]] = relationship(back_populates="game")
-    winner: Mapped["Player | None"] = relationship(foreign_keys=[winner_player_id])
+    winner: Mapped["Player | None"] = relationship(
+        foreign_keys=[winner_player_id]
+    )
 
     __table_args__ = (Index("ix_game_chat_status", "chat_id", "status"),)
 
@@ -164,16 +200,27 @@ class Player(BaseModel):
     )
     eliminated_round_id: Mapped[int | None] = mapped_column(
         Integer,
-        ForeignKey("round.round_id", ondelete="SET NULL"),
+        ForeignKey(
+            "round.round_id",
+            ondelete="SET NULL",
+            use_alter=True,
+            name="fk_player_eliminated_round",
+        ),
         nullable=True,
     )
 
-    game: Mapped["Game"] = relationship(back_populates="players", foreign_keys=[game_id])
+    game: Mapped["Game"] = relationship(
+        back_populates="players", foreign_keys=[game_id]
+    )
     user: Mapped["TgUser"] = relationship(back_populates="players")
     words: Mapped[list["Word"]] = relationship(back_populates="player")
     votes: Mapped[list["Vote"]] = relationship(back_populates="player")
-    rounds: Mapped[list["Round"]] = relationship(back_populates="current_player", foreign_keys="Round.current_player_id")
-    eliminated_round: Mapped["Round | None"] = relationship(foreign_keys=[eliminated_round_id])
+    rounds: Mapped[list["Round"]] = relationship(
+        back_populates="current_player", foreign_keys="Round.current_player_id"
+    )
+    eliminated_round: Mapped["Round | None"] = relationship(
+        foreign_keys=[eliminated_round_id]
+    )
 
     __table_args__ = (
         UniqueConstraint("game_id", "turn_order", name="uq_player_turn_order"),
@@ -228,9 +275,7 @@ class Word(BaseModel):
         CheckConstraint(
             "response_time_ms > 0", name="ck_word_response_time_positive"
         ),
-        Index("ix_word_game", "game_id"),
         Index("ix_word_player", "player_id"),
-        Index("ix_word_game_vote", "game_id", "vote_result"),
     )
 
 
@@ -315,7 +360,9 @@ class Round(BaseModel):
     )
 
     game: Mapped["Game"] = relationship(back_populates="rounds")
-    current_player: Mapped["Player"] = relationship(back_populates="rounds", foreign_keys=[current_player_id])
+    current_player: Mapped["Player"] = relationship(
+        back_populates="rounds", foreign_keys=[current_player_id]
+    )
     word: Mapped["Word | None"] = relationship(back_populates="round")
 
     __table_args__ = (
