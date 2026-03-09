@@ -51,8 +51,8 @@ def setup_config(app: "Application", config_path: str):
     with open(config_path, "r") as f:
         raw_config = yaml.safe_load(f)
     load_dotenv()
-    BOT_TOKEN = os.getenv("BOT_TOKEN")
-    API_PATH = os.getenv("API_PATH")
+    bot_token = os.getenv("BOT_TOKEN")
+    api_path = os.getenv("API_PATH")
     app.config = Config(
         session=SessionConfig(
             lifetime=raw_config["session"]["lifetime"],
@@ -65,8 +65,8 @@ def setup_config(app: "Application", config_path: str):
             password=raw_config["admin"]["password"],
         ),
         bot=BotConfig(
-            token=BOT_TOKEN,
-            api_path=API_PATH,
+            token=bot_token,
+            api_path=api_path,
             polling_timeout=raw_config["bot"]["polling_timeout"],
         ),
         database=DatabaseConfig(**raw_config["database"]),

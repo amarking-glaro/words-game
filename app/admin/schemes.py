@@ -1,5 +1,6 @@
 from marshmallow import Schema, fields, validate
-from app.web.schemes import OkResponseSchema, ErrorResponseSchema
+
+from app.web.schemes import ErrorResponseSchema, OkResponseSchema
 
 
 class AdminRequestSchema(Schema):

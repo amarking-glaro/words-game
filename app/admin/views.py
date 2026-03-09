@@ -1,23 +1,21 @@
-from aiohttp_apispec import request_schema, response_schema
-
 from aiohttp.web_exceptions import (
-    HTTPOk,
-    HTTPUnauthorized,
     HTTPForbidden,
     HTTPNotFound,
+    HTTPOk,
+    HTTPUnauthorized,
 )
-
+from aiohttp_apispec import request_schema, response_schema
 from aiohttp_session import new_session
 
 from app.admin.schemes import (
-    AdminRequestSchema,
-    AdminSchema,
-    AdminResponseSchema,
     AdminErrorResponseSchema,
+    AdminRequestSchema,
+    AdminResponseSchema,
+    AdminSchema,
 )
 from app.web.app import View
-from app.web.utils import json_response, error_json_response
 from app.web.mixins import AuthRequiredMixin
+from app.web.utils import error_json_response, json_response
 
 
 class AdminLoginView(View):
@@ -34,7 +32,7 @@ class AdminLoginView(View):
                 status="not_found",
                 message="Admin not found",
             )
-        elif not admin.is_password_valid(password):
+        if not admin.is_password_valid(password):
             return error_json_response(
                 http_status=HTTPForbidden.status_code,
                 status="forbidden",

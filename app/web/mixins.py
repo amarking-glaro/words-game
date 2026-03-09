@@ -1,5 +1,5 @@
-from aiohttp.web_response import StreamResponse
 from aiohttp.web_exceptions import HTTPUnauthorized
+from aiohttp.web_response import StreamResponse
 
 from app.web.app import View
 

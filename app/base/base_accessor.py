@@ -14,28 +14,28 @@ class BaseAccessor:
         app.on_cleanup.append(self.disconnect)
 
     async def connect(self, app: "Application"):
-        self.logger.info(f"Connecting {self.__class__.__name__}")
+        self.logger.info("Connecting %s", self.__class__.__name__)
         try:
             await self.__on_connect()
             self.logger.info(
-                f"Successfully connected {self.__class__.__name__}"
+                "Successfully connected %s", self.__class__.__name__
             )
         except Exception as e:
             self.logger.error(
-                f"Failed to connect {self.__class__.__name__}: {e}"
+                "Failed to connect %s: %s", self.__class__.__name__, e
             )
             raise
 
     async def disconnect(self, app: "Application"):
-        self.logger.info(f"Disconnecting {self.__class__.__name__}")
+        self.logger.info("Disconnecting %s", self.__class__.__name__)
         try:
             await self.__on_disconnect()
             self.logger.info(
-                f"Successfully disconnected {self.__class__.__name__}"
+                "Successfully disconnected %s", self.__class__.__name__
             )
         except Exception as e:
             self.logger.error(
-                f"Failed to disconnect {self.__class__.__name__}: {e}"
+                "Failed to disconnect %s: %s", self.__class__.__name__, e
             )
             raise
 

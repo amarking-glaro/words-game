@@ -3,8 +3,8 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
-from app.store.database.models import AdminModel
 from app.base.base_accessor import BaseAccessor
+from app.store.database.models import AdminModel
 
 if TYPE_CHECKING:
     from app.web.app import Application
@@ -22,8 +22,7 @@ class AdminAccessor(BaseAccessor):
         async with self.app.database.session() as session:
             stmt = select(AdminModel).where(AdminModel.email == email)
             result = await session.execute(stmt)
-            admin = result.scalars().first()
-            return admin
+            return result.scalars().first()
 
     async def create_admin(self, email: str, password: str) -> AdminModel:
         async with self.app.database.session() as session:
@@ -34,10 +33,11 @@ class AdminAccessor(BaseAccessor):
                 session.add(admin)
                 await session.commit()
                 await session.refresh(admin)
-                return admin
             except Exception as e:
                 await session.rollback()
                 self.logger.warning(
-                    f"Error while creating admin on startup: {e}"
+                    "Error while creating admin on startup: %s", e
                 )
                 raise
+            else:
+                return admin

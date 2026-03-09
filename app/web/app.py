@@ -1,8 +1,7 @@
-from asyncio import Queue
-import fernet
-
 import base64
+from asyncio import Queue
 
+import fernet
 from aiohttp.web import (
     Application as AiohttpApplication,
     Request as AiohttpRequest,
