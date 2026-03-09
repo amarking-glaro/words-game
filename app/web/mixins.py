@@ -3,6 +3,7 @@ from aiohttp.web_exceptions import HTTPUnauthorized
 
 from app.web.app import View
 
+
 class AuthRequiredMixin(View):
     async def _iter(self) -> StreamResponse:
         if self.request.admin is None:
