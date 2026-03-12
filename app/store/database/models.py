@@ -1,7 +1,8 @@
-from hashlib import sha256
 import enum
 from datetime import datetime
+from hashlib import sha256
 
+from aiohttp_session import Session
 from sqlalchemy import (
     BigInteger,
     Boolean,
@@ -17,8 +18,6 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-
-from aiohttp_session import Session
 
 from app.store.database.sqlalchemy_base import BaseModel
 
@@ -231,7 +230,6 @@ class Player(BaseModel):
             "(is_active = FALSE AND eliminated_round_id IS NOT NULL)",
             name="ck_player_elimination_consistency",
         ),
-        Index("ix_player_game", "game_id"),
         Index("ix_player_game_active", "game_id", "is_active"),
         Index("ix_player_user", "user_id"),
     )

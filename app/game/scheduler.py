@@ -12,10 +12,10 @@ POLL_INTERVAL = 10
 
 
 class RoundScheduler:
-    def __init__(self, app: "Application") -> None:
+    def __init__(self, app: Application) -> None:
         self.app = app
         self.logger = getLogger(__name__)
-        self._scheduled: set[int] = set()
+        self._tasks: dict[int, asyncio.Task] = {}  # round_id : Task
         self._poll_task: asyncio.Task | None = None
 
     @property
@@ -39,27 +39,42 @@ class RoundScheduler:
         self.logger.info("RoundScheduler stopped")
 
     async def _recover(self) -> None:
-        active = await self.app.store.game.recover_active_games()
+        active = await self.app.store.game.recover_active_games()  # type: ignore[union-attr]
         for row in active:
             self._schedule_round(row["round_id"], row["deadline_at"])
         self.logger.info(
-            f"RoundScheduler recovered {len(active)} active round(s)"
+            "RoundScheduler recovered %d active round(s)",
+            len(active)
         )
 
     def schedule(self, round_id: int, deadline_at: datetime) -> None:
         self._schedule_round(round_id, deadline_at)
 
+    def reschedule(self, round_id: int, new_deadline: datetime) -> None:
+        """Отменяет существующий таймер и выставляет новый с новым дедлайном"""
+        existing = self._tasks.pop(round_id, None)
+        if existing:
+            existing.cancel()
+            self.logger.debug(
+                "Cancelled old timer for round %d, rescheduling",
+                round_id
+            )
+        self._schedule_round(round_id, new_deadline)
+
     def _schedule_round(self, round_id: int, deadline_at: datetime) -> None:
-        if round_id in self._scheduled:
+        if round_id in self._tasks:
             return
-        self._scheduled.add(round_id)
-        asyncio.create_task(
+        task = asyncio.create_task(
             self._wait_and_fire(round_id, deadline_at),
             name=f"timeout_round_{round_id}",
         )
+        self._tasks[round_id] = task
         self.logger.debug(
-            f"Scheduled timeout for round {round_id} at {deadline_at}"
+            "Scheduled timeout for round %d at %s", 
+            round_id,
+            deadline_at.isoformat()
         )
+
 
     async def _wait_and_fire(
         self, round_id: int, deadline_at: datetime
@@ -70,28 +85,32 @@ class RoundScheduler:
         delay = (deadline_at - now).total_seconds()
 
         if delay > 0:
-            await asyncio.sleep(delay)
+            try:
+                await asyncio.sleep(delay)
+            except asyncio.CancelledError:
+                # reschedule() отменил задачу - выход без срабатывания
+                return
 
-        self._scheduled.discard(round_id)
+        self._tasks.pop(round_id, None)
         await self._handlers.handle_round_timeout(round_id)
 
     async def _poll_loop(self) -> None:
         while True:
             try:
                 await asyncio.sleep(POLL_INTERVAL)
-                active = await self.app.store.game.recover_active_games()
+                active = await self.app.store.game.recover_active_games()  # type: ignore[union-attr]
                 now = datetime.now(tz=timezone.utc)
                 for row in active:
                     round_id = row["round_id"]
                     deadline_at = row["deadline_at"]
                     if deadline_at.tzinfo is None:
                         deadline_at = deadline_at.replace(tzinfo=timezone.utc)
-                    if round_id not in self._scheduled and deadline_at <= now:
+                    if round_id not in self._tasks and deadline_at <= now:
                         self.logger.warning(
-                            f"Poll loop found unscheduled overdue round {round_id}, firing",
+                            "Poll loop found unscheduled overdue round %d, firing",
+                            round_id
                         )
-                        self._scheduled.add(round_id)
-                        asyncio.create_task(
+                        self._tasks[round_id] = asyncio.create_task(
                             self._handlers.handle_round_timeout(round_id),
                             name=f"timeout_recovery_{round_id}",
                         )

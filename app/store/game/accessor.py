@@ -3,7 +3,7 @@ from __future__ import annotations
 import random
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeVar
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
@@ -101,7 +101,7 @@ class VoteResult:
     round_id: int
     yes_count: int
     no_count: int
-    # Заполняются, только если voting_closed == True
+    # заполняются, только если voting_closed == True
     eliminated_telegram_id: int | None = None
     reason: str | None = None  # "vote_rejected"
     next_round_id: int | None = None
@@ -118,14 +118,24 @@ class RoundTimeoutResult:
     game_id: int
     chat_id: int
     round_id: int
-    eliminated_telegram_id: int
     round_number: int
+    # None когда слово принято по итогам частичного голосования
+    eliminated_telegram_id: int | None = None
     game_finished: bool = False
     winner_telegram_id: int | None = None
     leaderboard: list[dict] = field(default_factory=list)
     next_round_id: int | None = None
     next_telegram_id: int | None = None
     next_deadline_at: datetime | None = None
+    # заполняются при таймауте в фазе voting
+    accepted: bool | None = None
+    word_id: int | None = None
+    word: str | None = None
+    yes_count: int = 0
+    no_count: int = 0
+
+
+T = TypeVar('T', VoteResult, RoundTimeoutResult)
 
 
 class GameAccessor(BaseAccessor):
@@ -322,6 +332,47 @@ class GameAccessor(BaseAccessor):
             )
         )
         return rows
+    
+    async def _next_round_or_end_game(
+            self,
+            session,
+            game: Game,
+            current_player: Player,
+            active_players: list[Player],
+            base: T,
+            rule: Rule
+        ) -> T:
+        """
+        Определяет, нужно ли проводить следующий раунд или заканчивать игру
+        """
+        if len(active_players) == 1:
+            winner = active_players[0]
+            game.status = StatusEnum.finished
+            game.winner_player_id = winner.player_id
+            base.game_finished = True
+            base.winner_telegram_id = winner.user.telegram_id
+            base.leaderboard = await self._build_leaderboard(
+                session, game.game_id
+            )
+            return base
+
+        if base.accepted:
+            # слово принято: следующий по очереди после автора
+            next_player = self._next_player(active_players, current_player)
+        else:
+            # слово отклонено или таймаут без слова
+            next_player = self._next_after_eliminated(
+                active_players, current_player.turn_order
+            )
+
+        next_round = await self._create_round(
+            session, game.game_id, next_player, rule.answer_delay
+        )
+        base.next_round_id = next_round.round_id
+        base.next_telegram_id = next_player.user.telegram_id
+        base.next_deadline_at = next_round.deadline_at
+        return base
+
 
     async def create_game(
         self,
@@ -466,6 +517,11 @@ class GameAccessor(BaseAccessor):
 
                 shuffled = list(range(1, len(players) + 1))
                 random.shuffle(shuffled)
+                # set temporary values to avoid unique constraint
+                # violations during intermediate states
+                for i, player in enumerate(players):
+                    player.turn_order = len(players) + 1 + i
+                await session.flush()
                 for player, order in zip(players, shuffled):
                     player.turn_order = order
                 await session.flush()
@@ -515,6 +571,8 @@ class GameAccessor(BaseAccessor):
                     raise WrongRoundStatusError(
                         "No active round waiting for a word"
                     )
+                if self._now() > round_.deadline_at:
+                    raise WrongRoundStatusError("Answer deadline has passed")
 
                 user_result = await session.execute(
                     select(TgUser).where(
@@ -544,17 +602,24 @@ class GameAccessor(BaseAccessor):
                 if round_.current_player_id != player.player_id:
                     raise NotYourTurnError(f"It's not {telegram_id}'s turn")
 
-                # Проверка буквы
+                # проверка буквы
                 last_word = await self._last_accepted_word(session, game_id)
+                i = 1
                 if last_word is not None:
-                    required = last_word.word[-1].lower()
-                    if word[0].lower() != required:
-                        raise InvalidWordError(
-                            f"Word must start with '{required}', "
-                            f"got '{word[0].lower()}'"
-                        )
+                    required = last_word.word[-i].lower()
+                    while required in ("ъ", "ы", "ь"):
+                        i += 1
+                        if i >= len(last_word.word):
+                            break
+                        required = last_word.word[-i].lower()
+                    else:
+                        if word[0].lower() != required:
+                            raise InvalidWordError(
+                                f"Word must start with '{required}', "
+                                f"got '{word[0].lower()}'"
+                            )
 
-                # Проверка повтора (если включено)
+                # проверка повтора (если включено)
                 rule = await self._get_rule(session, game.chat_id)
                 if rule.rules.get("no_repeat"):
                     used = await session.execute(
@@ -621,6 +686,8 @@ class GameAccessor(BaseAccessor):
                 round_ = await self._current_round(session, game_id)
                 if round_ is None or round_.status != RoundEnum.voting:
                     raise WrongRoundStatusError("No active voting round")
+                if self._now() > round_.deadline_at:
+                    raise WrongRoundStatusError("Voting deadline has passed")
 
                 user_result = await session.execute(
                     select(TgUser).where(
@@ -688,7 +755,7 @@ class GameAccessor(BaseAccessor):
                     voting_closed=False,
                     accepted=None,
                     word_id=word_id,
-                    word=round_.word.word if round_.word else "",
+                    word=round_.word.word,  # type: ignore[union-attr]
                     chat_id=game.chat_id,
                     round_id=round_.round_id,
                     yes_count=yes_count,
@@ -734,39 +801,18 @@ class GameAccessor(BaseAccessor):
                         session, game_id
                     )
 
-                if len(active_players) == 1:
-                    winner = active_players[0]
-                    game.status = StatusEnum.finished
-                    game.winner_player_id = winner.player_id
-                    base.game_finished = True
-                    base.winner_telegram_id = winner.user.telegram_id
-                    base.leaderboard = await self._build_leaderboard(
-                        session, game_id
-                    )
-                    return base
-
-                # следующий раунд
-                if accepted:
-                    next_player = self._next_player(active_players, author)
-                else:
-                    next_player = self._next_after_eliminated(
-                        active_players, author.turn_order
-                    )
-
-                next_round = await self._create_round(
-                    session, game_id, next_player, rule.answer_delay
-                )
-                base.next_round_id = next_round.round_id
-                base.next_telegram_id = next_player.user.telegram_id
-                base.next_deadline_at = next_round.deadline_at
-                return base
+                return await self._next_round_or_end_game(session, game,
+                                                        author, active_players,
+                                                        base, rule)
 
     async def handle_round_timeout(
         self, round_id: int
     ) -> RoundTimeoutResult | None:
         """
-        Вызывается планировщиком когда deadline_at раунда истёк
-        Возвращает None, если раунд уже завершён (игрок успел ответить)
+        Вызывается планировщиком, когда deadline_at раунда истёк.
+        - waiting_word: игрок не успел подать слово - выбывает (timeout)
+        - voting: голосование не завершилось - итог по имеющимся голосам
+        Возвращает None, если раунд уже завершён.
         Raises: GameNotFoundError
         """
         async with self._session() as session:
@@ -780,62 +826,99 @@ class GameAccessor(BaseAccessor):
                             Player.user
                         ),
                         selectinload(Round.game),
+                        selectinload(Round.word),
                     )
                 )
                 round_ = round_result.scalar_one_or_none()
                 if round_ is None:
                     raise GameNotFoundError(f"Round {round_id} not found")
 
-                # раунд уже завершён - игрок успел ответить или выбыл
                 if round_.status in (RoundEnum.done, RoundEnum.timeout):
                     return None
 
                 game = round_.game
                 eliminated = round_.current_player
-
-                round_.status = RoundEnum.timeout
-                eliminated.is_active = False
-                eliminated.eliminated_round_id = round_id
-                await session.flush()
-
+                rule = await self._get_rule(session, game.chat_id)
                 round_number = await self._round_number(
                     session, game.game_id, round_id
                 )
-                active_players = await self._active_players(
-                    session, game.game_id
-                )
 
-                base = RoundTimeoutResult(
-                    game_id=game.game_id,
-                    chat_id=game.chat_id,
-                    round_id=round_id,
-                    eliminated_telegram_id=eliminated.user.telegram_id,
-                    round_number=round_number,
-                )
+                if round_.status == RoundEnum.waiting_word:
+                    # игрок не подал слово — выбывает по таймауту
+                    round_.status = RoundEnum.timeout
+                    eliminated.is_active = False
+                    eliminated.eliminated_round_id = round_id
+                    await session.flush()
 
-                if len(active_players) == 1:
-                    winner = active_players[0]
-                    game.status = StatusEnum.finished
-                    game.winner_player_id = winner.player_id
-                    base.game_finished = True
-                    base.winner_telegram_id = winner.user.telegram_id
-                    base.leaderboard = await self._build_leaderboard(
+                    active_players = await self._active_players(
                         session, game.game_id
                     )
-                    return base
+                    base = RoundTimeoutResult(
+                        game_id=game.game_id,
+                        chat_id=game.chat_id,
+                        round_id=round_id,
+                        round_number=round_number,
+                        eliminated_telegram_id=eliminated.user.telegram_id,
+                    )
 
-                rule = await self._get_rule(session, game.chat_id)
-                next_player = self._next_after_eliminated(
-                    active_players, eliminated.turn_order
-                )
-                next_round = await self._create_round(
-                    session, game.game_id, next_player, rule.answer_delay
-                )
+                else:  # RoundEnum.voting
+                    # голосование не завершилось — считаем по имеющимся голосам
+                    votes_result = await session.execute(
+                        select(Vote).where(Vote.word_id == round_.word_id)
+                    )
+                    all_votes = list(votes_result.scalars().all())
+                    yes_count = sum(1 for v in all_votes if v.vote)
+                    no_count = sum(1 for v in all_votes if not v.vote)
 
-                base.next_round_id = next_round.round_id
-                base.next_telegram_id = next_player.user.telegram_id
-                base.next_deadline_at = next_round.deadline_at
-                return base
+                    all_active = await self._active_players(
+                        session, game.game_id
+                    )
+                    voters = [
+                        p
+                        for p in all_active
+                        if p.player_id != round_.current_player_id
+                    ]
+                    # никто не проголосовал — слово принимается по умолчанию,
+                    # если голоса есть — применяем порог
+                    if not all_votes:
+                        accepted = True
+                    elif voters:
+                        accepted = (yes_count / len(voters)) > rule.vote_threshold
+                    else:
+                        accepted = True
+
+                    word_obj: Word = round_.word  # type: ignore[assignment]
+                    word_obj.vote_result = (
+                        VoteEnum.accepted if accepted else VoteEnum.rejected
+                    )
+                    round_.status = RoundEnum.done
+
+                    base = RoundTimeoutResult(
+                        game_id=game.game_id,
+                        chat_id=game.chat_id,
+                        round_id=round_id,
+                        round_number=round_number,
+                        accepted=accepted,
+                        word_id=round_.word_id,
+                        word=word_obj.word,
+                        yes_count=yes_count,
+                        no_count=no_count,
+                    )
+
+                    if not accepted:
+                        eliminated.is_active = False
+                        eliminated.eliminated_round_id = round_id
+                        await session.flush()
+                        base.eliminated_telegram_id = eliminated.user.telegram_id
+                        active_players = await self._active_players(
+                            session, game.game_id
+                        )
+                    else:
+                        active_players = all_active
+
+                return await self._next_round_or_end_game(session, game,
+                                                        eliminated, active_players,
+                                                        base, rule)
 
     async def get_active_game_id(self, chat_id: int) -> int | None:
         async with self._session() as session:

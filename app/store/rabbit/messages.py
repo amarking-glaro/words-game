@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, asdict, fields
 import json
+from dataclasses import asdict, dataclass, fields
 from enum import Enum
 from typing import Any
 

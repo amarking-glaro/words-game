@@ -6,7 +6,7 @@ if typing.TYPE_CHECKING:
     from app.web.app import Application
 
 
-def setup_handlers(app: "Application") -> None:
+def setup_handlers(app: Application) -> None:
     from app.game.game_handlers import GameHandlers
     from app.game.scheduler import RoundScheduler
     from app.store.rabbit.messages import IncomingKey

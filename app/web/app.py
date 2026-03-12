@@ -1,8 +1,8 @@
-from asyncio import Queue
-import fernet
-
 import base64
+from asyncio import Queue
+from typing import TYPE_CHECKING
 
+import fernet
 from aiohttp.web import (
     Application as AiohttpApplication,
     Request as AiohttpRequest,
@@ -12,13 +12,19 @@ from aiohttp_apispec import setup_aiohttp_apispec
 from aiohttp_session import setup as session_setup
 from aiohttp_session.cookie_storage import EncryptedCookieStorage
 
+from app.game import setup_handlers
 from app.store import Store, setup_store
 from app.store.database.database import Database
 from app.web.config import Config, setup_config
 from app.web.logger import setup_logging
 from app.web.mw import setup_middlewares
 from app.web.routes import setup_routes
-from app.game import setup_handlers
+
+if TYPE_CHECKING:
+    from app.game.game_handlers import GameHandlers
+    from app.game.scheduler import RoundScheduler
+# from app.game.game_handlers import GameHandlers
+# from app.game.scheduler import RoundScheduler
 
 
 class Application(AiohttpApplication):
@@ -26,6 +32,10 @@ class Application(AiohttpApplication):
     store: Store | None = None
     queue: Queue | None = None
     database: Database | None = None
+    # game_handlers: GameHandlers
+    # scheduler: RoundScheduler
+    game_handlers: "GameHandlers"
+    scheduler: "RoundScheduler"
 
 
 class Request(AiohttpRequest):

@@ -18,7 +18,6 @@ from app.store.game.accessor import (
 from app.store.rabbit.messages import (
     ErrorEvent,
     GameCreateCommand,
-    GameFinishedEvent,
     GameJoinCommand,
     GameStartCommand,
     GameStartedEvent,
@@ -37,11 +36,21 @@ if TYPE_CHECKING:
 
 
 class GameHandlers:
-    def __init__(self, app: "Application") -> None:
+    def __init__(self, app: Application) -> None:
         self.app = app
         self.logger = getLogger(__name__)
-        self.rabbit = self.app.store.rabbit
-        self.game = self.app.store.game
+
+    @property
+    def scheduler(self):
+        return self.app.scheduler
+
+    @property
+    def rabbit(self):
+        return self.app.store.rabbit  # type: ignore[union-attr]
+
+    @property
+    def game(self):
+        return self.app.store.game  # type: ignore[union-attr]
 
     async def handle_game_create(self, cmd: GameCreateCommand) -> None:
         self.logger.info(
@@ -77,7 +86,9 @@ class GameHandlers:
 
     async def handle_game_join(self, cmd: GameJoinCommand) -> None:
         self.logger.info(
-            f"handle_game_join: game_id={cmd.game_id}, telegram_id={cmd.telegram_id}",
+            "handle_game_join: game_id=%d, telegram_id=%d",
+            cmd.game_id,
+            cmd.telegram_id
         )
         try:
             await self.game.join_game(
@@ -124,7 +135,9 @@ class GameHandlers:
 
     async def handle_game_start(self, cmd: GameStartCommand) -> None:
         self.logger.info(
-            f"handle_game_start: game_id={cmd.game_id}, by={cmd.telegram_id}",
+            "handle_game_start: game_id=%d, by=%d",
+            cmd.game_id,
+            cmd.telegram_id
         )
         try:
             result = await self.game.start_game(
@@ -150,6 +163,7 @@ class GameHandlers:
                     deadline_at=result.deadline_at.isoformat(),
                 ),
             )
+            self.scheduler.schedule(result.first_round_id, result.deadline_at)
 
         except GameNotFoundError as e:
             await self._publish_error(
@@ -178,7 +192,10 @@ class GameHandlers:
 
     async def handle_word_submit(self, cmd: WordSubmitCommand) -> None:
         self.logger.info(
-            f"handle_word_submit: game_id={cmd.game_id}, telegram_id={cmd.telegram_id}, word='{cmd.word}'",
+            "handle_word_submit: game_id=%d, telegram_id=%d, word='%s'",
+            cmd.game_id,
+            cmd.telegram_id,
+            cmd.word
         )
         try:
             result = await self.game.submit_word(
@@ -200,6 +217,8 @@ class GameHandlers:
                     vote_deadline_at=result.vote_deadline_at.isoformat(),
                 ),
             )
+            # переставляем таймер: теперь ждём истечения vote_deadline
+            self.scheduler.reschedule(result.round_id, result.vote_deadline_at)
 
         except NotYourTurnError as e:
             await self._publish_error(
@@ -236,7 +255,11 @@ class GameHandlers:
 
     async def handle_vote(self, cmd: VoteCommand) -> None:
         self.logger.info(
-            f"handle_vote: game_id={cmd.game_id}, word_id={cmd.word_id}, telegram_id={cmd.telegram_id}, vote={cmd.vote}",
+            "handle_vote: game_id=%d, word_id=%d, telegram_id=%d, vote=%d",
+            cmd.game_id,
+            cmd.word_id,
+            cmd.telegram_id,
+            cmd.vote
         )
         try:
             result = await self.game.submit_vote(
@@ -275,6 +298,10 @@ class GameHandlers:
                     leaderboard=result.leaderboard,
                 ),
             )
+            if result.next_round_id and result.next_deadline_at:
+                self.scheduler.schedule(
+                    result.next_round_id, result.next_deadline_at
+                )
 
         except AlreadyVotedError as e:
             await self._publish_error(
@@ -302,12 +329,19 @@ class GameHandlers:
             )
 
     async def handle_round_timeout(self, round_id: int) -> None:
-        self.logger.info(f"handle_round_timeout: round_id={round_id}")
+        self.logger.info(
+            "handle_round_timeout: round_id=%d",
+            round_id
+        )
         try:
             result = await self.game.handle_round_timeout(round_id)
 
             if result is None:
                 return
+
+            # accepted is None - таймаут без слова (waiting_word)
+            # accepted is True/False - голосование истекло, результат по частичным голосам
+            reason = "timeout" if result.accepted is None else "vote_timeout"
 
             await self.rabbit.publish(
                 OutgoingKey.ROUND_RESULT,
@@ -315,13 +349,13 @@ class GameHandlers:
                     game_id=result.game_id,
                     chat_id=result.chat_id,
                     round_id=result.round_id,
-                    word_id=None,
-                    word=None,
-                    accepted=None,
-                    yes_count=0,
-                    no_count=0,
+                    word_id=result.word_id,
+                    word=result.word,
+                    accepted=result.accepted,
+                    yes_count=result.yes_count,
+                    no_count=result.no_count,
                     eliminated_telegram_id=result.eliminated_telegram_id,
-                    reason="timeout",
+                    reason=reason,
                     round_number=result.round_number,
                     game_finished=result.game_finished,
                     next_round_id=result.next_round_id,
@@ -335,10 +369,15 @@ class GameHandlers:
                     leaderboard=result.leaderboard,
                 ),
             )
+            if result.next_round_id and result.next_deadline_at:
+                self.scheduler.schedule(
+                    result.next_round_id, result.next_deadline_at
+                )
 
         except GameNotFoundError:
             self.logger.warning(
-                f"handle_round_timeout: round {round_id} not found, skipping"
+                "handle_round_timeout: round %d not found, skipping",
+                round_id
             )
 
     async def _publish_error(

@@ -8,8 +8,8 @@ if typing.TYPE_CHECKING:
 
 class Store:
     def __init__(self, app):
-        from app.store.rabbit.accessor import RabbitAccessor
         from app.store.game.accessor import GameAccessor
+        from app.store.rabbit.accessor import RabbitAccessor
 
         self.rabbit = RabbitAccessor(app)
         self.game = GameAccessor(app)
