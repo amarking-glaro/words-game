@@ -15,6 +15,7 @@ from aiohttp_session.cookie_storage import EncryptedCookieStorage
 from app.game import setup_handlers
 from app.store import Store, setup_store
 from app.store.database.database import Database
+from app.store.database.models import AdminModel
 from app.web.config import Config, setup_config
 from app.web.logger import setup_logging
 from app.web.mw import setup_middlewares
@@ -23,8 +24,6 @@ from app.web.routes import setup_routes
 if TYPE_CHECKING:
     from app.game.game_handlers import GameHandlers
     from app.game.scheduler import RoundScheduler
-# from app.game.game_handlers import GameHandlers
-# from app.game.scheduler import RoundScheduler
 
 
 class Application(AiohttpApplication):
@@ -32,13 +31,13 @@ class Application(AiohttpApplication):
     store: Store | None = None
     queue: Queue | None = None
     database: Database | None = None
-    # game_handlers: GameHandlers
-    # scheduler: RoundScheduler
     game_handlers: "GameHandlers"
     scheduler: "RoundScheduler"
 
 
 class Request(AiohttpRequest):
+    admin: AdminModel | None = None
+
     @property
     def app(self) -> Application:
         return super().app()

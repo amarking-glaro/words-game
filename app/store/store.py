@@ -7,10 +7,13 @@ if typing.TYPE_CHECKING:
 
 
 class Store:
-    def __init__(self, app):
+def __init__(self, app: "Application"):
+        from app.store.admin.accessor import AdminAccessor
+
         from app.store.game.accessor import GameAccessor
         from app.store.rabbit.accessor import RabbitAccessor
 
+        self.admin = AdminAccessor(app)
         self.rabbit = RabbitAccessor(app)
         self.game = GameAccessor(app)
 
