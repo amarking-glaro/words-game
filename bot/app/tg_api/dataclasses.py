@@ -1,8 +1,8 @@
 from dataclasses import field
-from typing import ClassVar, Type
+from typing import ClassVar
 
+from marshmallow import EXCLUDE, Schema
 from marshmallow_dataclass import dataclass
-from marshmallow import Schema, EXCLUDE
 
 
 @dataclass
@@ -11,7 +11,7 @@ class MessageFrom:
     first_name: str
     username: str | None
 
-    Schema: ClassVar[Type[Schema]] = Schema
+    Schema: ClassVar[type[Schema]] = Schema
 
     class Meta:
         unknown = EXCLUDE
@@ -20,12 +20,12 @@ class MessageFrom:
 @dataclass
 class Chat:
     id: int
-    type: str
+    type_: str
     first_name: str | None = None
     username: str | None = None
     title: str | None = None
 
-    Schema: ClassVar[Type[Schema]] = Schema
+    Schema: ClassVar[type[Schema]] = Schema
 
     class Meta:
         unknown = EXCLUDE
@@ -33,7 +33,7 @@ class Chat:
 
 @dataclass
 class MessageEntity:
-    type: str = field(metadata={"data_key": "type"})
+    type_: str = field(metadata={"data_key": "type"})
 
     class Meta:
         unknown = EXCLUDE
@@ -48,7 +48,7 @@ class Message:
     text: str | None = None
     entities: list[MessageEntity] | None = None
 
-    Schema: ClassVar[Type[Schema]] = Schema
+    Schema: ClassVar[type[Schema]] = Schema
 
     class Meta:
         unknown = EXCLUDE
@@ -62,7 +62,7 @@ class CallbackQuery:
     data: str
     message: Message | None = None
 
-    Schema: ClassVar[Type[Schema]] = Schema
+    Schema: ClassVar[type[Schema]] = Schema
 
     class Meta:
         unknown = EXCLUDE
@@ -87,7 +87,7 @@ class GetUpdatesResponse:
     ok: bool
     result: list[UpdateObject]
 
-    Schema: ClassVar[Type[Schema]] = Schema
+    Schema: ClassVar[type[Schema]] = Schema
 
     class Meta:
         unknown = EXCLUDE
@@ -98,7 +98,7 @@ class SendMessageResponse:
     ok: bool
     result: Message
 
-    Schema: ClassVar[Type[Schema]] = Schema
+    Schema: ClassVar[type[Schema]] = Schema
 
     class Meta:
         unknown = EXCLUDE
@@ -109,7 +109,7 @@ class EditMessageResponse:
     ok: bool
     result: Message
 
-    Schema: ClassVar[Type[Schema]] = Schema
+    Schema: ClassVar[type[Schema]] = Schema
 
     class Meta:
         unknown = EXCLUDE
@@ -120,7 +120,7 @@ class AnswerCallbackResponse:
     ok: bool
     result: Message
 
-    Schema: ClassVar[Type[Schema]] = Schema
+    Schema: ClassVar[type[Schema]] = Schema
 
     class Meta:
         unknown = EXCLUDE

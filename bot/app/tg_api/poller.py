@@ -11,7 +11,7 @@ logger = getLogger(__name__)
 
 
 class Poller:
-    def __init__(self, ctx: "BotContext") -> None:
+    def __init__(self, ctx: BotContext) -> None:
         self.ctx = ctx
         self._task: asyncio.Task | None = None
 

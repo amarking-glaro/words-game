@@ -3,10 +3,9 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass, field
 
-from bot.app.tg_api import TGApiAccessor
+from bot.app.handlers import BackendEventHandler, TGUpdateHandler
 from bot.app.rabbit import RabbitPublisher
-from bot.app.handlers import TGUpdateHandler
-from bot.app.handlers import BackendEventHandler
+from bot.app.tg_api import TGApiAccessor
 
 
 @dataclass

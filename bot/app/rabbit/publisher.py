@@ -17,7 +17,7 @@ EXCHANGE_NAME = "game_events"
 
 
 class RabbitPublisher:
-    def __init__(self, ctx: "BotContext") -> None:
+    def __init__(self, ctx: BotContext) -> None:
         self.ctx = ctx
         self.logger = getLogger(__name__)
         self._connection: aio_pika.abc.AbstractRobustConnection | None = None

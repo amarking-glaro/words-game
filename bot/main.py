@@ -12,7 +12,6 @@ from app.context import BotContext
 from app.tg_api.accessor import TGApiAccessor
 from app.tg_api.poller import Poller
 
-
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
@@ -21,8 +20,7 @@ logger = logging.getLogger(__name__)
 
 
 async def dispatch_loop(ctx: BotContext) -> None:
-    """
-    Единственный воркер, который читает из внутренней очереди и вызывает
+    """Единственный воркер, который читает из внутренней очереди и вызывает
     нужный handler. Обеспечивает последовательную обработку всех событий
     независимо от источника (TG или RabbitMQ).
     """
@@ -74,9 +72,7 @@ async def main() -> None:
     dispatch_task = asyncio.create_task(
         dispatch_loop(ctx), name="dispatch_loop"
     )
-
     logger.info("Bot started")
-
     try:
         await dispatch_task
     except asyncio.CancelledError:

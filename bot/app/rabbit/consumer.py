@@ -9,15 +9,15 @@ import aio_pika.abc
 from aio_pika import ExchangeType
 
 from app.rabbit.messages import (
-    OutgoingKey,
-    GameStartedEvent,
+    BaseMessage,
+    ErrorEvent,
     GameFinishedEvent,
+    GameStartedEvent,
+    OutgoingKey,
+    PlayerJoinedEvent,
+    RoundResultEvent,
     RoundStartedEvent,
     WordSubmitResultEvent,
-    RoundResultEvent,
-    PlayerJoinedEvent,
-    ErrorEvent,
-    BaseMessage,
 )
 
 if TYPE_CHECKING:
@@ -39,7 +39,7 @@ OUTGOING_SCHEMA: dict[str, type[BaseMessage]] = {
 
 
 class RabbitConsumer:
-    def __init__(self, ctx: "BotContext") -> None:
+    def __init__(self, ctx: BotContext) -> None:
         self.ctx = ctx
         self.logger = getLogger(__name__)
         self._connection: aio_pika.abc.AbstractRobustConnection | None = None

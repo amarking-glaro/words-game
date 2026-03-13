@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import asyncio
 from logging import getLogger
-from urllib.parse import urlencode
 from typing import TYPE_CHECKING
+from urllib.parse import urlencode
 
 from aiohttp.client import ClientSession
 
@@ -23,7 +23,7 @@ REQUEST_TIMEOUT = 10
 
 
 class TGApiAccessor:
-    def __init__(self, ctx: "BotContext", session: ClientSession) -> None:
+    def __init__(self, ctx: BotContext, session: ClientSession) -> None:
         self.ctx = ctx
         self.logger = getLogger(__name__)
         self.session = session
@@ -65,7 +65,7 @@ class TGApiAccessor:
                     self.logger.debug("TG %s - %s", method, data)
                     return data
 
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 delay = 2**attempt
                 self.logger.warning(
                     "TG timeout on %s, retry in %ds", method, delay
@@ -82,9 +82,8 @@ class TGApiAccessor:
             async with self.session.get(
                 url, timeout=asyncio.timeout(timeout)
             ) as resp:
-                data = await resp.json()
-                return data
-        except asyncio.TimeoutError:
+                return await resp.json()
+        except TimeoutError:
             self.logger.warning("TG GET timeout on %s", method)
             return {"ok": False, "result": []}
         except Exception:

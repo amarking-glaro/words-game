@@ -6,7 +6,7 @@ from enum import Enum
 from typing import Any
 
 
-class IncomingKey(str, Enum):
+class IncomingKey(Enum):
     GAME_CREATE = "game.create"
     GAME_JOIN = "game.join"
     GAME_START = "game.start"
@@ -14,7 +14,7 @@ class IncomingKey(str, Enum):
     ROUND_VOTE = "round.vote"
 
 
-class OutgoingKey(str, Enum):
+class OutgoingKey(Enum):
     GAME_STARTED = "game.started"
     GAME_FINISHED = "game.finished"
     ROUND_STARTED = "round.started"
@@ -30,7 +30,7 @@ class BaseMessage:
         return json.dumps(asdict(self), ensure_ascii=False)
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "BaseMessage":
+    def from_dict(cls, data: dict[str, Any]) -> BaseMessage:
         attrs = {f.name for f in fields(cls)}
         return cls(**{k: v for k, v in data.items() if k in attrs})
 
@@ -125,7 +125,8 @@ class RoundResultEvent(BaseMessage):
     word_id: int | None  # None при таймауте (слово не было предложено)
     word: str | None  # None при таймауте
 
-    # Итог голосования: True/False - результат, None - таймаут (голосования не было)
+    # Итог голосования: True/False - результат, 
+    # None - таймаут (голосования не было)
     accepted: bool | None
 
     # Статистика голосования (0/0 при таймауте)
