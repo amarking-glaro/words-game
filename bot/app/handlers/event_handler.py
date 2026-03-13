@@ -119,13 +119,12 @@ class BackendEventHandler:
             [
                 {
                     "text": "✅ Да, такое слово есть",
-                    "callback_data": 
-                        f"vote:{event.game_id}:{event.word_id}:yes",
+                    "callback_data": f"vote:{event.game_id}:"
+                    f"{event.word_id}:yes",
                 },
                 {
                     "text": "❌ Нет, не существует",
-                    "callback_data":
-                        f"vote:{event.game_id}:{event.word_id}:no",
+                    "callback_data": f"vote:{event.game_id}:{event.word_id}:no",
                 },
             ]
         ]
@@ -196,28 +195,18 @@ class BackendEventHandler:
 
     async def _on_error(self, event: ErrorEvent) -> None:
         messages = {
-            "game_already_exists":
-                "В этом чате уже есть активная игра.",
-            "game_not_found":
-                "Игра не найдена.",
-            "game_not_waiting":
-                "Игра уже началась, присоединиться нельзя.",
-            "game_already_started":
-                "Игра уже запущена.",
-            "not_enough_players": 
-                "Недостаточно игроков для старта (минимум 2).",
-            "already_in_game":
-                "Вы уже участвуете в этой игре.",
-            "not_your_turn":
-                "Сейчас не ваш ход.",
-            "wrong_round_status":
-                "Сейчас нельзя выполнить это действие.",
-            "invalid_word":
-                f"Недопустимое слово. {event.error_message}",
-            "already_voted":
-                "Вы уже проголосовали за это слово.",
-            "player_not_found":
-                "Вы не участвуете в этой игре.",
+            "game_already_exists": "В этом чате уже есть активная игра.",
+            "game_not_found": "Игра не найдена.",
+            "game_not_waiting": "Игра уже началась, присоединиться нельзя.",
+            "game_already_started": "Игра уже запущена.",
+            "not_enough_players": "Недостаточно игроков для старта "
+            "(минимум 2).",
+            "already_in_game": "Вы уже участвуете в этой игре.",
+            "not_your_turn": "Сейчас не ваш ход.",
+            "wrong_round_status": "Сейчас нельзя выполнить это действие.",
+            "invalid_word": f"Недопустимое слово. {event.error_message}",
+            "already_voted": "Вы уже проголосовали за это слово.",
+            "player_not_found": "Вы не участвуете в этой игре.",
         }
         text = messages.get(event.error_code, f"Ошибка: {event.error_message}")
 
