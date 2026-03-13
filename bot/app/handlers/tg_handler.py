@@ -4,7 +4,6 @@ import time
 from logging import getLogger
 from typing import TYPE_CHECKING
 
-from app.tg_api.dataclasses import CallbackQuery, Message, UpdateObject
 from app.rabbit.messages import (
     GameCreateCommand,
     GameJoinCommand,
@@ -13,6 +12,7 @@ from app.rabbit.messages import (
     VoteCommand,
     WordSubmitCommand,
 )
+from app.tg_api.dataclasses import CallbackQuery, Message, UpdateObject
 
 if TYPE_CHECKING:
     from app.context import BotContext
@@ -34,7 +34,7 @@ class TGUpdateHandler:
     @property
     def pub(self):
         return self.ctx.publisher
-    
+
     @staticmethod
     def _mention(telegram_id: int) -> str:
         return f'<a href="tg://user?id={telegram_id}">{telegram_id}</a>'
@@ -114,7 +114,9 @@ class TGUpdateHandler:
         if active.current_telegram_id != telegram_id:
             await self.tg.send_message(
                 chat_id,
-                f"Сейчас очередь {self._mention(active.current_telegram_id)}, подождите своего хода.",
+                f"Сейчас очередь "
+                f"{self._mention(active.current_telegram_id)}, "
+                f"подождите своего хода.",
             )
             return
 
