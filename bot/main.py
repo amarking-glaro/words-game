@@ -33,9 +33,15 @@ async def dispatch_loop(ctx: BotContext) -> None:
             if source == "tg":
                 # ("tg", UpdateObject)
                 await ctx.tg_handler.handle(item[1])
-            elif source == "rabbit":
                 # ("rabbit", routing_key, event_dataclass)
-                await ctx.event_handler.handle(item[1], item[2])
+            elif source == "rabbit":
+                _, routing_key, event, raw_message = item
+                try:
+                    await ctx.event_handler.handle(routing_key, event)
+                    await raw_message.ack()
+                except Exception:
+                    await raw_message.nack(requeue=False)
+                    logger.exception("dispatch_loop: failed to handle rabbit event")
             else:
                 logger.warning("Unknown queue item source: %s", source)
         except Exception:

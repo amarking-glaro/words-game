@@ -83,22 +83,20 @@ class RabbitConsumer:
         message: aio_pika.abc.AbstractIncomingMessage,
     ) -> None:
         routing_key = message.routing_key or ""
+        try:
+            schema = OUTGOING_SCHEMA.get(routing_key)
+            if schema is None:
+                self.logger.warning("Unknown routing key: %s — skipping", routing_key)
+                await message.ack()
+                return
 
-        async with message.process(requeue=False):
-            try:
-                schema = OUTGOING_SCHEMA.get(routing_key)
-                if schema is None:
-                    self.logger.warning(
-                        "Unknown routing key: %s — skipping", routing_key
-                    )
-                    return
+            event = schema.from_dict(json.loads(message.body))
+            # ACK не делаем — кладём message в очередь вместе с event,
+            # dispatch_loop сделает ACK после успешной обработки
+            await self.ctx.queue.put(("rabbit", routing_key, event, message))
 
-                event = schema.from_dict(json.loads(message.body))
-                await self.ctx.queue.put(("rabbit", routing_key, event))
-                self.logger.debug("Queued rabbit event '%s'", routing_key)
-
-            except Exception:
-                self.logger.exception(
-                    "Failed to deserialize rabbit message key='%s'", routing_key
-                )
-                raise  # NACK
+        except Exception:
+            self.logger.exception(
+                "Failed to deserialize rabbit message key='%s'", routing_key
+            )
+            await message.nack(requeue=False)
