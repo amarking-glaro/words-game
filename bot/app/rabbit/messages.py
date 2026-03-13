@@ -125,7 +125,7 @@ class RoundResultEvent(BaseMessage):
     word_id: int | None  # None при таймауте (слово не было предложено)
     word: str | None  # None при таймауте
 
-    # Итог голосования: True/False - результат, 
+    # Итог голосования: True/False - результат,
     # None - таймаут (голосования не было)
     accepted: bool | None
 
