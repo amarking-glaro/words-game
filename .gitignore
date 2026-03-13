@@ -180,3 +180,7 @@ pyrightconfig.json
 # uv
 .python-version
 uv.lock
+
+#spec
+*.docx
+*.pdf
