@@ -86,7 +86,9 @@ class RabbitConsumer:
         try:
             schema = OUTGOING_SCHEMA.get(routing_key)
             if schema is None:
-                self.logger.warning("Unknown routing key: %s — skipping", routing_key)
+                self.logger.warning(
+                    "Unknown routing key: %s — skipping", routing_key
+                )
                 await message.ack()
                 return
 

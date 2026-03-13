@@ -66,8 +66,10 @@ class TGApiAccessor:
                     return data
 
             except asyncio.TimeoutError:
-                delay = 2 ** attempt
-                self.logger.warning("TG timeout on %s, retry in %ds", method, delay)
+                delay = 2**attempt
+                self.logger.warning(
+                    "TG timeout on %s, retry in %ds", method, delay
+                )
                 await asyncio.sleep(delay)
 
         self.logger.error("TG %s failed after %d attempts", method, MAX_RETRIES)

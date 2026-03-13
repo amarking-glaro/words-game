@@ -41,7 +41,9 @@ async def dispatch_loop(ctx: BotContext) -> None:
                     await raw_message.ack()
                 except Exception:
                     await raw_message.nack(requeue=False)
-                    logger.exception("dispatch_loop: failed to handle rabbit event")
+                    logger.exception(
+                        "dispatch_loop: failed to handle rabbit event"
+                    )
             else:
                 logger.warning("Unknown queue item source: %s", source)
         except Exception:

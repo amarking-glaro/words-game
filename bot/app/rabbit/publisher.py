@@ -55,4 +55,6 @@ class RabbitPublisher:
             ),
             routing_key=key.value,
         )
-        self.logger.debug("Published command '%s': %d bytes", key.value, len(body))
+        self.logger.debug(
+            "Published command '%s': %d bytes", key.value, len(body)
+        )
