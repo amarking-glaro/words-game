@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
 
 MAX_RETRIES = 5
-REQUEST_TIMEOUT = 10  # секунд
+REQUEST_TIMEOUT = 10
 
 
 class TGApiAccessor:
