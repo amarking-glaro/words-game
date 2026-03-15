@@ -40,11 +40,20 @@ class DatabaseConfig:
 
 
 @dataclass
+class Broker:
+    host: str
+    port: int
+    user: str
+    password: str
+
+
+@dataclass
 class Config:
     admin: AdminConfig
     session: SessionConfig | None = None
     bot: BotConfig | None = None
     database: DatabaseConfig | None = None
+    broker: Broker | None = None
 
 
 def setup_config(app: "Application", config_path: str):
@@ -70,4 +79,5 @@ def setup_config(app: "Application", config_path: str):
             polling_timeout=raw_config["bot"]["polling_timeout"],
         ),
         database=DatabaseConfig(**raw_config["database"]),
+        broker=Broker(**raw_config["broker"]),
     )
