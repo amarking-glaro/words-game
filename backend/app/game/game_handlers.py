@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+from datetime import timedelta, timezone
+from datetime import datetime as dt
 from logging import getLogger
 from typing import TYPE_CHECKING
 
 from app.store.game.accessor import (
     AlreadyVotedError,
     GameAlreadyExistsError,
+    GameAlreadyFinishedError,
     GameNotFoundError,
     GameNotWaitingError,
     InvalidWordError,
@@ -17,10 +20,13 @@ from app.store.game.accessor import (
 )
 from app.store.rabbit.messages import (
     ErrorEvent,
+    GameCancelledEvent,
     GameCreateCommand,
     GameJoinCommand,
     GameStartCommand,
     GameStartedEvent,
+    GameStopCommand,
+    GameStoppedEvent,
     IncomingKey,
     OutgoingKey,
     PlayerJoinedEvent,
@@ -74,6 +80,10 @@ class GameHandlers:
                     player_ids=[telegram_id],
                 ),
             )
+            lobby_deadline = (
+                dt.now(tz=timezone.utc) + timedelta(seconds=30)
+            )
+            self.scheduler.schedule_lobby(game_id, lobby_deadline)
 
         except GameAlreadyExistsError as e:
             await self._publish_error(
@@ -163,6 +173,7 @@ class GameHandlers:
                     deadline_at=result.deadline_at.isoformat(),
                 ),
             )
+            self.scheduler.cancel_lobby(cmd.game_id)
             self.scheduler.schedule(result.first_round_id, result.deadline_at)
 
         except GameNotFoundError as e:
@@ -171,6 +182,14 @@ class GameHandlers:
                 telegram_id=cmd.telegram_id,
                 original_key=IncomingKey.GAME_START.value,
                 error_code="game_not_found",
+                error_message=str(e),
+            )
+        except GameAlreadyFinishedError as e:
+            await self._publish_error(
+                chat_id=cmd.chat_id,
+                telegram_id=cmd.telegram_id,
+                original_key=IncomingKey.GAME_START.value,
+                error_code="game_already_finished",
                 error_message=str(e),
             )
         except GameNotWaitingError as e:
@@ -187,6 +206,53 @@ class GameHandlers:
                 telegram_id=cmd.telegram_id,
                 original_key=IncomingKey.GAME_START.value,
                 error_code="not_enough_players",
+                error_message=str(e),
+            )
+        except PlayerNotFoundError as e:
+            await self._publish_error(
+                chat_id=cmd.chat_id,
+                telegram_id=cmd.telegram_id,
+                original_key=IncomingKey.GAME_START.value,
+                error_code="player_not_found",
+                error_message=str(e),
+            )
+
+    async def handle_game_stop(self, cmd: GameStopCommand) -> None:
+        self.logger.info(
+            "handle_game_stop: chat_id=%d, by=%d",
+            cmd.chat_id,
+            cmd.telegram_id,
+        )
+        try:
+            game_id, round_id = await self.game.stop_game(
+                chat_id=cmd.chat_id,
+                telegram_id=cmd.telegram_id,
+            )
+            if round_id is not None:
+                self.scheduler.cancel(round_id)
+            self.scheduler.cancel_lobby(game_id)
+            await self.rabbit.publish(
+                OutgoingKey.GAME_STOPPED,
+                GameStoppedEvent(
+                    game_id=game_id,
+                    chat_id=cmd.chat_id,
+                    stopped_by_telegram_id=cmd.telegram_id,
+                ),
+            )
+        except GameNotFoundError as e:
+            await self._publish_error(
+                chat_id=cmd.chat_id,
+                telegram_id=cmd.telegram_id,
+                original_key=IncomingKey.GAME_STOP.value,
+                error_code="game_not_found",
+                error_message=str(e),
+            )
+        except PlayerNotFoundError as e:
+            await self._publish_error(
+                chat_id=cmd.chat_id,
+                telegram_id=cmd.telegram_id,
+                original_key=IncomingKey.GAME_STOP.value,
+                error_code="player_not_found",
                 error_message=str(e),
             )
 
@@ -299,6 +365,17 @@ class GameHandlers:
                 ),
             )
             if result.next_round_id and result.next_deadline_at:
+                await self.rabbit.publish(
+                    OutgoingKey.ROUND_STARTED,
+                    RoundStartedEvent(
+                        game_id=cmd.game_id,
+                        chat_id=result.chat_id,
+                        round_id=result.next_round_id,
+                        current_telegram_id=result.next_telegram_id,
+                        last_word=result.last_word,
+                        deadline_at=result.next_deadline_at.isoformat(),
+                    ),
+                )
                 self.scheduler.schedule(
                     result.next_round_id, result.next_deadline_at
                 )
@@ -327,6 +404,48 @@ class GameHandlers:
                 error_code="player_not_found",
                 error_message=str(e),
             )
+
+    async def handle_lobby_timeout(self, game_id: int) -> None:
+        self.logger.info("handle_lobby_timeout: game_id=%d", game_id)
+        result = await self.game.handle_lobby_timeout(game_id)
+
+        if result is None:
+            # игра уже не в waiting — запущена или остановлена вручную
+            return
+
+        if not result.started:
+            # недостаточно игроков — игра отменена
+            await self.rabbit.publish(
+                OutgoingKey.GAME_CANCELLED,
+                GameCancelledEvent(
+                    game_id=result.game_id,
+                    chat_id=result.chat_id,
+                    reason="not_enough_players",
+                ),
+            )
+            return
+
+        # достаточно игроков — игра автозапущена
+        await self.rabbit.publish(
+            OutgoingKey.GAME_STARTED,
+            GameStartedEvent(
+                game_id=result.game_id,
+                chat_id=result.chat_id,
+                player_ids=result.player_ids,
+            ),
+        )
+        await self.rabbit.publish(
+            OutgoingKey.ROUND_STARTED,
+            RoundStartedEvent(
+                game_id=result.game_id,
+                chat_id=result.chat_id,
+                round_id=result.first_round_id,
+                current_telegram_id=result.first_telegram_id,
+                last_word=None,
+                deadline_at=result.deadline_at.isoformat(),
+            ),
+        )
+        self.scheduler.schedule(result.first_round_id, result.deadline_at)
 
     async def handle_round_timeout(self, round_id: int) -> None:
         self.logger.info(
@@ -370,6 +489,17 @@ class GameHandlers:
                 ),
             )
             if result.next_round_id and result.next_deadline_at:
+                await self.rabbit.publish(
+                    OutgoingKey.ROUND_STARTED,
+                    RoundStartedEvent(
+                        game_id=result.game_id,
+                        chat_id=result.chat_id,
+                        round_id=result.next_round_id,
+                        current_telegram_id=result.next_telegram_id,
+                        last_word=result.last_word,
+                        deadline_at=result.next_deadline_at.isoformat(),
+                    ),
+                )
                 self.scheduler.schedule(
                     result.next_round_id, result.next_deadline_at
                 )

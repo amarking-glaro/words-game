@@ -5,9 +5,10 @@ from logging import getLogger
 from typing import TYPE_CHECKING
 from urllib.parse import urlencode
 
+from aiohttp import ClientTimeout
 from aiohttp.client import ClientSession
 
-from bot.app.tg_api.dataclasses import (
+from app.tg_api.dataclasses import (
     AnswerCallbackResponse,
     EditMessageResponse,
     GetUpdatesResponse,
@@ -37,10 +38,11 @@ class TGApiAccessor:
     async def _post(self, method: str, payload: dict) -> dict:
         """POST с retry на 429 и 5xx"""
         url = self._url(method)
+        timeout = ClientTimeout(total=REQUEST_TIMEOUT)
         for attempt in range(MAX_RETRIES):
             try:
                 async with self.session.post(
-                    url, json=payload, timeout=asyncio.timeout(REQUEST_TIMEOUT)
+                    url, json=payload, timeout=timeout
                 ) as resp:
                     if resp.status == 429:
                         retry_after = int(resp.headers.get("Retry-After", "5"))
@@ -77,10 +79,10 @@ class TGApiAccessor:
 
     async def _get(self, method: str, params: dict | None = None) -> dict:
         url = self._url(method, params)
+        timeout = ClientTimeout(total=(self.ctx.tg_poll_timeout or 25) + 5)
         try:
-            timeout = (self.ctx.tg_poll_timeout or 25) + 5
             async with self.session.get(
-                url, timeout=asyncio.timeout(timeout)
+                url, timeout=timeout
             ) as resp:
                 return await resp.json()
         except TimeoutError:
@@ -158,4 +160,9 @@ class TGApiAccessor:
             "show_alert": show_alert,
         }
         data = await self._post("answerCallbackQuery", payload)
+        if not data.get("ok"):
+            self.logger.warning(
+                "answerCallbackQuery failed: %s", data.get("description", "")
+            )
+            return AnswerCallbackResponse(ok=False, result=False)
         return AnswerCallbackResponse.Schema().load(data)

@@ -7,12 +7,13 @@ from typing import TYPE_CHECKING
 import aio_pika
 import aio_pika.abc
 from aio_pika import ExchangeType
-
 from app.rabbit.messages import (
     BaseMessage,
     ErrorEvent,
+    GameCancelledEvent,
     GameFinishedEvent,
     GameStartedEvent,
+    GameStoppedEvent,
     OutgoingKey,
     PlayerJoinedEvent,
     RoundResultEvent,
@@ -30,6 +31,8 @@ BOT_QUEUE_NAME = "bot_events"
 OUTGOING_SCHEMA: dict[str, type[BaseMessage]] = {
     OutgoingKey.GAME_STARTED: GameStartedEvent,
     OutgoingKey.GAME_FINISHED: GameFinishedEvent,
+    OutgoingKey.GAME_STOPPED: GameStoppedEvent,
+    OutgoingKey.GAME_CANCELLED: GameCancelledEvent,
     OutgoingKey.ROUND_STARTED: RoundStartedEvent,
     OutgoingKey.WORD_SUBMIT_RESULT: WordSubmitResultEvent,
     OutgoingKey.ROUND_RESULT: RoundResultEvent,
@@ -61,6 +64,7 @@ class RabbitConsumer:
         queue = await self._channel.declare_queue(
             BOT_QUEUE_NAME,
             durable=True,
+            arguments={"x-message-ttl": 3600000},
         )
         # подписаться на все исходящие ключи бэкенда
         for key in OutgoingKey:

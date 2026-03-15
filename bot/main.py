@@ -7,8 +7,13 @@ from asyncio import Queue
 
 from aiohttp import TCPConnector
 from aiohttp.client import ClientSession
+import yaml
 
 from app.context import BotContext
+from app.handlers.event_handler import BackendEventHandler
+from app.handlers.tg_handler import TGUpdateHandler
+from app.rabbit.consumer import RabbitConsumer
+from app.rabbit.publisher import RabbitPublisher
 from app.tg_api.accessor import TGApiAccessor
 from app.tg_api.poller import Poller
 
@@ -18,6 +23,18 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+def read_secret(name: str) -> str:
+    file_path = os.getenv(f"{name}_FILE")
+    if file_path:
+        with open(file_path) as f:
+            return f.read().strip()
+    value = os.getenv(name)
+    if not value:
+        raise RuntimeError(
+            f"Secret '{name}' not found: "
+            f"set {name}_FILE (Swarm) or {name} (dev)"
+        )
+    return value
 
 async def dispatch_loop(ctx: BotContext) -> None:
     """Единственный воркер, который читает из внутренней очереди и вызывает
@@ -51,37 +68,63 @@ async def dispatch_loop(ctx: BotContext) -> None:
 
 
 async def main() -> None:
+    config_path = os.path.join(
+        os.path.dirname(os.path.realpath(__file__)), "config.yml"
+    )
+    with open(config_path) as f:
+        raw_config = yaml.safe_load(f)
+    broker = raw_config["broker"]
+    bot_token = read_secret("TG_BOT_TOKEN")
+    rabbit_password = read_secret("RABBIT_PASSWORD")
+    rabbit_url = (
+        f"amqp://{broker['user']}:{rabbit_password}"
+        f"@{broker['host']}:{broker['port']}/"
+    )
     ctx = BotContext(
-        tg_token=os.environ["TG_BOT_TOKEN"],
+        tg_token=bot_token,
         tg_api_path=os.environ.get(
             "TG_API_PATH", "https://api.telegram.org/bot"
         ),
         tg_poll_timeout=int(os.environ.get("TG_POLL_TIMEOUT", "25")),
-        rabbit_url=os.environ["RABBITMQ_URL"],
+        rabbit_url=rabbit_url,
         queue=Queue(),
     )
 
     session = ClientSession(connector=TCPConnector(ssl=False))
-    tg_accessor = TGApiAccessor(ctx, session)
-
-    ctx.tg_accessor = tg_accessor
-
-    poller = Poller(ctx)
-    poller.start()
-
-    dispatch_task = asyncio.create_task(
-        dispatch_loop(ctx), name="dispatch_loop"
-    )
-    logger.info("Bot started")
     try:
-        await dispatch_task
-    except asyncio.CancelledError:
-        pass
+        tg_accessor = TGApiAccessor(ctx, session)
+        publisher = RabbitPublisher(ctx)
+        consumer = RabbitConsumer(ctx)
+        tg_handler = TGUpdateHandler(ctx)
+        event_handler = BackendEventHandler(ctx)
+
+        ctx.tg_accessor = tg_accessor
+        ctx.publisher = publisher
+        ctx.tg_handler = tg_handler
+        ctx.event_handler = event_handler
+
+        await publisher.connect()
+        await consumer.connect()
+
+        poller = Poller(ctx)
+        poller.start()
+
+        dispatch_task = asyncio.create_task(
+            dispatch_loop(ctx), name="dispatch_loop"
+        )
+        logger.info("Bot started")
+        try:
+            await dispatch_task
+        except asyncio.CancelledError:
+            pass
+        finally:
+            logger.info("Shutting down...")
+            await poller.stop()
+            await consumer.disconnect()
+            await publisher.disconnect()
+            logger.info("Bot stopped")
     finally:
-        logger.info("Shutting down...")
-        await poller.stop()
         await session.close()
-        logger.info("Bot stopped")
 
 
 if __name__ == "__main__":

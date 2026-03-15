@@ -56,12 +56,29 @@ class Config:
     broker: Broker | None = None
 
 
+import os
+
+def read_secret(name: str) -> str:
+    file_path = os.getenv(f"{name}_FILE")
+    if file_path:
+        with open(file_path) as f:
+            return f.read().strip()
+    value = os.getenv(name)
+    if not value:
+        raise RuntimeError(
+            f"Secret '{name}' not found: "
+            f"set {name}_FILE (Swarm) or {name} (dev)"
+        )
+    return value
+
+
 def setup_config(app: "Application", config_path: str):
     with open(config_path, "r") as f:
         raw_config = yaml.safe_load(f)
-    load_dotenv()
-    bot_token = os.getenv("BOT_TOKEN")
-    api_path = os.getenv("API_PATH")
+    DB_PASSWORD = read_secret("DB_PASSWORD")
+    RABBIT_PASSWORD = read_secret("RABBIT_PASSWORD")
+    raw_config["database"]["password"] = DB_PASSWORD
+    raw_config["broker"]["password"] = RABBIT_PASSWORD
     app.config = Config(
         session=SessionConfig(
             lifetime=raw_config["session"]["lifetime"],
@@ -72,11 +89,6 @@ def setup_config(app: "Application", config_path: str):
         admin=AdminConfig(
             email=raw_config["admin"]["email"],
             password=raw_config["admin"]["password"],
-        ),
-        bot=BotConfig(
-            token=bot_token,
-            api_path=api_path,
-            polling_timeout=raw_config["bot"]["polling_timeout"],
         ),
         database=DatabaseConfig(**raw_config["database"]),
         broker=Broker(**raw_config["broker"]),

@@ -20,7 +20,7 @@ class MessageFrom:
 @dataclass
 class Chat:
     id: int
-    type_: str
+    type_: str = field(metadata={"data_key": "type"})
     first_name: str | None = None
     username: str | None = None
     title: str | None = None
@@ -118,7 +118,7 @@ class EditMessageResponse:
 @dataclass
 class AnswerCallbackResponse:
     ok: bool
-    result: Message
+    result: bool
 
     Schema: ClassVar[type[Schema]] = Schema
 

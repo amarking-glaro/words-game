@@ -10,6 +10,7 @@ class IncomingKey(str, Enum):
     GAME_CREATE = "game.create"
     GAME_JOIN = "game.join"
     GAME_START = "game.start"
+    GAME_STOP = "game.stop"
     ROUND_WORD_SUBMIT = "round.word_submit"
     ROUND_VOTE = "round.vote"
 
@@ -17,6 +18,8 @@ class IncomingKey(str, Enum):
 class OutgoingKey(str, Enum):
     GAME_STARTED = "game.started"
     GAME_FINISHED = "game.finished"
+    GAME_STOPPED = "game.stopped"
+    GAME_CANCELLED = "game.cancelled"
     ROUND_STARTED = "round.started"
     WORD_SUBMIT_RESULT = "word.submit_result"
     ROUND_RESULT = "round.result"
@@ -61,6 +64,12 @@ class GameStartCommand(BaseMessage):
 
 
 @dataclass
+class GameStopCommand(BaseMessage):
+    chat_id: int
+    telegram_id: int  # инициатор остановки
+
+
+@dataclass
 class WordSubmitCommand(BaseMessage):
     game_id: int
     chat_id: int
@@ -94,6 +103,20 @@ class GameFinishedEvent(BaseMessage):
     chat_id: int
     winner_telegram_id: int
     leaderboard: list[dict[str, Any]]
+
+
+@dataclass
+class GameStoppedEvent(BaseMessage):
+    game_id: int
+    chat_id: int
+    stopped_by_telegram_id: int
+
+
+@dataclass
+class GameCancelledEvent(BaseMessage):
+    game_id: int
+    chat_id: int
+    reason: str  # "not_enough_players"
 
 
 @dataclass
@@ -170,6 +193,7 @@ INCOMING_SCHEMA: dict[str, type[BaseMessage]] = {
     IncomingKey.GAME_CREATE: GameCreateCommand,
     IncomingKey.GAME_JOIN: GameJoinCommand,
     IncomingKey.GAME_START: GameStartCommand,
+    IncomingKey.GAME_STOP: GameStopCommand,
     IncomingKey.ROUND_WORD_SUBMIT: WordSubmitCommand,
     IncomingKey.ROUND_VOTE: VoteCommand,
 }

@@ -16,6 +16,7 @@ class RoundScheduler:
         self.app = app
         self.logger = getLogger(__name__)
         self._tasks: dict[int, asyncio.Task] = {}  # round_id : Task
+        self._lobby_tasks: dict[int, asyncio.Task] = {}  # game_id : Task
         self._poll_task: asyncio.Task | None = None
 
     @property
@@ -49,6 +50,46 @@ class RoundScheduler:
 
     def schedule(self, round_id: int, deadline_at: datetime) -> None:
         self._schedule_round(round_id, deadline_at)
+
+    def schedule_lobby(self, game_id: int, deadline_at: datetime) -> None:
+        if game_id in self._lobby_tasks:
+            return
+        task = asyncio.create_task(
+            self._wait_lobby(game_id, deadline_at),
+            name=f"lobby_timeout_{game_id}",
+        )
+        self._lobby_tasks[game_id] = task
+        self.logger.debug(
+            "Scheduled lobby timeout for game %d at %s",
+            game_id,
+            deadline_at.isoformat(),
+        )
+
+    def cancel_lobby(self, game_id: int) -> None:
+        task = self._lobby_tasks.pop(game_id, None)
+        if task:
+            task.cancel()
+            self.logger.debug("Cancelled lobby timer for game %d", game_id)
+
+    async def _wait_lobby(self, game_id: int, deadline_at: datetime) -> None:
+        now = datetime.now(tz=timezone.utc)
+        if deadline_at.tzinfo is None:
+            deadline_at = deadline_at.replace(tzinfo=timezone.utc)
+        delay = (deadline_at - now).total_seconds()
+        if delay > 0:
+            try:
+                await asyncio.sleep(delay)
+            except asyncio.CancelledError:
+                return
+        self._lobby_tasks.pop(game_id, None)
+        await self._handlers.handle_lobby_timeout(game_id)
+
+    def cancel(self, round_id: int) -> None:
+        """Отменяет таймер раунда (например, при принудительной остановке игры)"""
+        task = self._tasks.pop(round_id, None)
+        if task:
+            task.cancel()
+            self.logger.debug("Cancelled timer for round %d", round_id)
 
     def reschedule(self, round_id: int, new_deadline: datetime) -> None:
         """Отменяет существующий таймер и выставляет новый с новым дедлайном"""

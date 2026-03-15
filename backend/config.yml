@@ -7,15 +7,13 @@ admin:
   email: admin@admin.com
   password: admin_radmin
 database:
-  host: localhost
+  host: postgres
   port: 5432
   user: bot_user
-  password: bot_pass
   database: words_bot
 bot:
   polling_timeout: 30
 broker:
-  host: localhost
+  host: rabbitmq
   port: 5672
   user: bot_user
-  password: bot_pass

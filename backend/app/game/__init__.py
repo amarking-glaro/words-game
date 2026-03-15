@@ -21,6 +21,7 @@ def setup_handlers(app: Application) -> None:
     rabbit.register(IncomingKey.GAME_CREATE, handlers.handle_game_create)
     rabbit.register(IncomingKey.GAME_JOIN, handlers.handle_game_join)
     rabbit.register(IncomingKey.GAME_START, handlers.handle_game_start)
+    rabbit.register(IncomingKey.GAME_STOP, handlers.handle_game_stop)
     rabbit.register(IncomingKey.ROUND_WORD_SUBMIT, handlers.handle_word_submit)
     rabbit.register(IncomingKey.ROUND_VOTE, handlers.handle_vote)
 

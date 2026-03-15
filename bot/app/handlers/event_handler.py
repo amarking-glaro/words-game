@@ -1,14 +1,17 @@
 from __future__ import annotations
 
 import time
+from datetime import datetime, timezone
 from logging import getLogger
 from typing import TYPE_CHECKING
 
 from app.context import ActiveRound
 from app.rabbit.messages import (
     ErrorEvent,
+    GameCancelledEvent,
     GameFinishedEvent,
     GameStartedEvent,
+    GameStoppedEvent,
     OutgoingKey,
     PlayerJoinedEvent,
     RoundResultEvent,
@@ -43,6 +46,10 @@ class BackendEventHandler:
                 await self._on_player_joined(event)
             elif routing_key == OutgoingKey.GAME_FINISHED:
                 await self._on_game_finished(event)
+            elif routing_key == OutgoingKey.GAME_STOPPED:
+                await self._on_game_stopped(event)
+            elif routing_key == OutgoingKey.GAME_CANCELLED:
+                await self._on_game_cancelled(event)
             elif routing_key == OutgoingKey.ERROR:
                 await self._on_error(event)
             else:
@@ -82,6 +89,7 @@ class BackendEventHandler:
             )
 
     async def _on_player_joined(self, event: PlayerJoinedEvent) -> None:
+        self.ctx.users[event.telegram_id] = event.firstname
         await self.tg.send_message(
             event.chat_id,
             f"✅ {event.firstname} присоединился к игре!",
@@ -96,17 +104,25 @@ class BackendEventHandler:
         )
 
         if event.last_word:
+            i = 1
+            required = event.last_word[-i].lower()
+            while required in ("ъ", "ы", "ь"):
+                i += 1
+                if i >= len(event.last_word):
+                    required = "Любая"
+                    break
+                required = event.last_word[-i].lower()
             text = (
                 f"➡️ Ход игрока {self._mention(event.current_telegram_id)}\n"
                 f"Последнее принятое слово: «{event.last_word}»\n"
-                f"Нужна буква: «{event.last_word[-1].upper()}»\n"
-                f"⏱ До конца хода: {self._format_deadline(event.deadline_at)}"
+                f"Нужна буква: «{required}»\n"
+                f"⏱ Время на ответ: {self._format_deadline(event.deadline_at)}"
             )
         else:
             text = (
                 f"➡️ Первый ход: {self._mention(event.current_telegram_id)}\n"
                 f"Напишите любое слово!\n"
-                f"⏱ До конца хода: {self._format_deadline(event.deadline_at)}"
+                f"⏱ Время на ответ: {self._format_deadline(event.deadline_at)}"
             )
         await self.tg.send_message(event.chat_id, text)
 
@@ -131,7 +147,7 @@ class BackendEventHandler:
         text = (
             f"📝 {self._mention(event.author_telegram_id)} предлагает слово: "
             f"«{event.word}»\n"
-            f"⏱ Голосование до: "
+            f"⏱ Голосование продлится: "
             f"{self._format_deadline(event.vote_deadline_at)}\n"
             f"Существует ли такое слово?"
         )
@@ -168,6 +184,7 @@ class BackendEventHandler:
                 f"{self._mention(event.winner_telegram_id)}"
             )
             self.ctx.active_rounds.pop(event.chat_id, None)
+            self._cleanup_users(event.leaderboard)
         else:
             lines.append(
                 f"➡️ Следующий ход: {self._mention(event.next_telegram_id)}"
@@ -181,8 +198,13 @@ class BackendEventHandler:
                 self._format_leaderboard(event.leaderboard),
             )
 
+    def _cleanup_users(self, leaderboard: list[dict]) -> None:
+        for row in leaderboard:
+            self.ctx.users.pop(row.get("telegram_id"), None)
+
     async def _on_game_finished(self, event: GameFinishedEvent) -> None:
         self.ctx.active_rounds.pop(event.chat_id, None)
+        self._cleanup_users(event.leaderboard)
         await self.tg.send_message(
             event.chat_id,
             f"🏆 Игра завершена! Победитель: "
@@ -193,38 +215,65 @@ class BackendEventHandler:
             self._format_leaderboard(event.leaderboard),
         )
 
+    async def _on_game_stopped(self, event: GameStoppedEvent) -> None:
+        self.ctx.active_rounds.pop(event.chat_id, None)
+        await self.tg.send_message(
+            event.chat_id,
+            f"🛑 Игра остановлена игроком "
+            f"{self._mention(event.stopped_by_telegram_id)}.",
+        )
+
+    async def _on_game_cancelled(self, event: GameCancelledEvent) -> None:
+        self.ctx.active_rounds.pop(event.chat_id, None)
+        await self.tg.send_message(
+            event.chat_id,
+            "❌ Игра отменена: недостаточно игроков для старта.",
+        )
+
     async def _on_error(self, event: ErrorEvent) -> None:
+        expected_letter = ''
+        answered_letter = ''
+        if event.error_code == 'invalid_word':
+            expected_letter = event.error_message.split("'")[1]
+            answered_letter = event.error_message.split("'")[3]
         messages = {
             "game_already_exists": "В этом чате уже есть активная игра.",
             "game_not_found": "Игра не найдена.",
             "game_not_waiting": "Игра уже началась, присоединиться нельзя.",
             "game_already_started": "Игра уже запущена.",
+            "game_already_finished": "Эта игра уже завершена.",
             "not_enough_players": "Недостаточно игроков для старта "
             "(минимум 2).",
             "already_in_game": "Вы уже участвуете в этой игре.",
             "not_your_turn": "Сейчас не ваш ход.",
             "wrong_round_status": "Сейчас нельзя выполнить это действие.",
-            "invalid_word": f"Недопустимое слово. {event.error_message}",
+            "invalid_word": f"Недопустимое слово. Слово должно начинаться с "
+            f"{expected_letter}, а начинается с {answered_letter}",
             "already_voted": "Вы уже проголосовали за это слово.",
             "player_not_found": "Вы не участвуете в этой игре.",
         }
         text = messages.get(event.error_code, f"Ошибка: {event.error_message}")
 
         if event.telegram_id:
-            text = f"{self._mention(event.telegram_id)}, "
-            f"{text[0].lower()}{text[1:]}"
+            text = (
+                f"{self._mention(event.telegram_id)}, "
+                f"{text[0].lower()}{text[1:]}"
+            )
 
         await self.tg.send_message(event.chat_id, text)
 
-    @staticmethod
-    def _mention(telegram_id: int) -> str:
-        return f'<a href="tg://user?id={telegram_id}">{telegram_id}</a>'
+    def _mention(self, telegram_id: int) -> str:
+        name = self.ctx.users.get(telegram_id, str(telegram_id))
+        return f'<a href="tg://user?id={telegram_id}">{name}</a>'
 
     @staticmethod
     def _format_deadline(deadline_iso: str) -> str:
         try:
-            return deadline_iso.split("T")[1][:8]
-        except (IndexError, AttributeError):
+            deadline = datetime.fromisoformat(deadline_iso)
+            now = datetime.now(tz=timezone.utc)
+            seconds = max(0, int((deadline - now).total_seconds()))
+            return f"{seconds} сек"
+        except (ValueError, AttributeError):
             return deadline_iso
 
     @staticmethod

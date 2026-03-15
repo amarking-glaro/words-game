@@ -44,6 +44,10 @@ class GameNotWaitingError(GameError):
     pass
 
 
+class GameAlreadyFinishedError(GameNotWaitingError):
+    pass
+
+
 class NotEnoughPlayersError(GameError):
     pass
 
@@ -111,6 +115,19 @@ class VoteResult:
     winner_telegram_id: int | None = None
     leaderboard: list[dict] = field(default_factory=list)
     round_number: int = 0
+    last_word: str | None = None
+
+
+@dataclass
+class LobbyTimeoutResult:
+    game_id: int
+    chat_id: int
+    started: bool
+    # заполняется только если started=True
+    player_ids: list[int] = field(default_factory=list)
+    first_round_id: int | None = None
+    first_telegram_id: int | None = None
+    deadline_at: datetime | None = None
 
 
 @dataclass
@@ -133,6 +150,7 @@ class RoundTimeoutResult:
     word: str | None = None
     yes_count: int = 0
     no_count: int = 0
+    last_word: str | None = None
 
 
 T = TypeVar('T', VoteResult, RoundTimeoutResult)
@@ -501,12 +519,22 @@ class GameAccessor(BaseAccessor):
                 game = result.scalar_one_or_none()
                 if game is None:
                     raise GameNotFoundError(f"Game {game_id} not found")
+                if game.status == StatusEnum.finished:
+                    raise GameAlreadyFinishedError(
+                        f"Game {game_id} is already finished"
+                    )
                 if game.status != StatusEnum.waiting:
                     raise GameNotWaitingError(
                         f"Game {game_id} is already started"
                     )
 
                 players = list(game.players)
+                player_ids = [p.user.telegram_id for p in players]
+                if telegram_id not in player_ids:
+                    raise PlayerNotFoundError(
+                        f"User {telegram_id} is not a player in game {game_id}"
+                    )
+
                 if len(players) < self.MIN_PLAYERS:
                     raise NotEnoughPlayersError(
                         f"Need at least {self.MIN_PLAYERS} players, "
@@ -712,6 +740,11 @@ class GameAccessor(BaseAccessor):
                         f"Active player not found for {telegram_id}"
                     )
 
+                if player.player_id == round_.current_player_id:
+                    raise AlreadyVotedError(
+                        f"Player {telegram_id} is the word author and cannot vote"
+                    )
+
                 existing_vote = await session.execute(
                     select(Vote).where(
                         Vote.word_id == word_id,
@@ -781,6 +814,11 @@ class GameAccessor(BaseAccessor):
                 base.voting_closed = True
                 base.accepted = accepted
                 base.round_number = round_number
+                if accepted:
+                    base.last_word = round_.word.word  # type: ignore[union-attr]
+                else:
+                    prev = await self._last_accepted_word(session, game_id)
+                    base.last_word = prev.word if prev else None
 
                 # автор текущего раунда
                 author_result = await session.execute(
@@ -837,6 +875,8 @@ class GameAccessor(BaseAccessor):
                     return None
 
                 game = round_.game
+                if game.status == StatusEnum.finished:
+                    return None
                 eliminated = round_.current_player
                 rule = await self._get_rule(session, game.chat_id)
                 round_number = await self._round_number(
@@ -853,12 +893,14 @@ class GameAccessor(BaseAccessor):
                     active_players = await self._active_players(
                         session, game.game_id
                     )
+                    prev = await self._last_accepted_word(session, game.game_id)
                     base = RoundTimeoutResult(
                         game_id=game.game_id,
                         chat_id=game.chat_id,
                         round_id=round_id,
                         round_number=round_number,
                         eliminated_telegram_id=eliminated.user.telegram_id,
+                        last_word=prev.word if prev else None,
                     )
 
                 else:  # RoundEnum.voting
@@ -893,6 +935,11 @@ class GameAccessor(BaseAccessor):
                     )
                     round_.status = RoundEnum.done
 
+                    if accepted:
+                        last_word = word_obj.word
+                    else:
+                        prev = await self._last_accepted_word(session, game.game_id)
+                        last_word = prev.word if prev else None
                     base = RoundTimeoutResult(
                         game_id=game.game_id,
                         chat_id=game.chat_id,
@@ -903,6 +950,7 @@ class GameAccessor(BaseAccessor):
                         word=word_obj.word,
                         yes_count=yes_count,
                         no_count=no_count,
+                        last_word=last_word,
                     )
 
                     if not accepted:
@@ -919,6 +967,162 @@ class GameAccessor(BaseAccessor):
                 return await self._next_round_or_end_game(session, game,
                                                         eliminated, active_players,
                                                         base, rule)
+
+    async def auto_start_game(self, game_id: int) -> GameStartResult | None:
+        """
+        Автозапуск игры планировщиком (без проверки telegram_id).
+        Возвращает None, если игра уже не в статусе waiting.
+        """
+        async with self._session() as session:
+            async with session.begin():
+                result = await session.execute(
+                    select(Game)
+                    .where(Game.game_id == game_id)
+                    .with_for_update()
+                    .options(
+                        selectinload(Game.players).selectinload(Player.user)
+                    )
+                )
+                game = result.scalar_one_or_none()
+                if game is None or game.status != StatusEnum.waiting:
+                    return None
+
+                players = list(game.players)
+                if len(players) < self.MIN_PLAYERS:
+                    return None
+
+                rule = await self._get_rule(session, game.chat_id)
+
+                shuffled = list(range(1, len(players) + 1))
+                random.shuffle(shuffled)
+                for i, player in enumerate(players):
+                    player.turn_order = len(players) + 1 + i
+                await session.flush()
+                for player, order in zip(players, shuffled):
+                    player.turn_order = order
+                await session.flush()
+
+                game.status = StatusEnum.answering
+                active = sorted(players, key=lambda p: p.turn_order)
+                first_player = active[0]
+
+                first_round = await self._create_round(
+                    session, game_id, first_player, rule.answer_delay
+                )
+
+                return GameStartResult(
+                    game_id=game_id,
+                    chat_id=game.chat_id,
+                    player_ids=[p.user.telegram_id for p in players],
+                    first_round_id=first_round.round_id,
+                    first_telegram_id=first_player.user.telegram_id,
+                    deadline_at=first_round.deadline_at,
+                )
+
+    async def handle_lobby_timeout(
+        self, game_id: int
+    ) -> LobbyTimeoutResult | None:
+        """
+        Вызывается планировщиком после истечения лобби-таймера.
+        - Возвращает None если игра уже не в waiting (запущена/остановлена).
+        - Если < MIN_PLAYERS: отменяет (status=finished), started=False.
+        - Если >= MIN_PLAYERS: автостартует, started=True.
+        """
+        async with self._session() as session:
+            async with session.begin():
+                result = await session.execute(
+                    select(Game)
+                    .where(Game.game_id == game_id)
+                    .with_for_update()
+                    .options(
+                        selectinload(Game.players).selectinload(Player.user)
+                    )
+                )
+                game = result.scalar_one_or_none()
+                if game is None or game.status != StatusEnum.waiting:
+                    return None
+
+                chat_id = game.chat_id
+                players = list(game.players)
+                if len(players) < self.MIN_PLAYERS:
+                    game.status = StatusEnum.finished
+                    return LobbyTimeoutResult(
+                        game_id=game_id,
+                        chat_id=chat_id,
+                        started=False,
+                    )
+
+        start = await self.auto_start_game(game_id)
+        if start is None:
+            return None
+        return LobbyTimeoutResult(
+            game_id=game_id,
+            chat_id=start.chat_id,
+            started=True,
+            player_ids=start.player_ids,
+            first_round_id=start.first_round_id,
+            first_telegram_id=start.first_telegram_id,
+            deadline_at=start.deadline_at,
+        )
+
+    async def stop_game(
+        self, chat_id: int, telegram_id: int
+    ) -> tuple[int, int | None]:
+        """
+        Принудительно завершает активную игру в чате.
+        Возвращает (game_id, round_id активного раунда | None).
+        Raises: GameNotFoundError, PlayerNotFoundError
+        """
+        async with self._session() as session:
+            async with session.begin():
+                game_result = await session.execute(
+                    select(Game)
+                    .where(
+                        Game.chat_id == chat_id,
+                        Game.status != StatusEnum.finished,
+                    )
+                    .with_for_update()
+                )
+                game = game_result.scalar_one_or_none()
+                if game is None:
+                    raise GameNotFoundError(
+                        f"No active game in chat {chat_id}"
+                    )
+
+                user_result = await session.execute(
+                    select(TgUser).where(
+                        TgUser.telegram_id == telegram_id,
+                        TgUser.chat_id == chat_id,
+                    )
+                )
+                user = user_result.scalar_one_or_none()
+                if user is None:
+                    raise PlayerNotFoundError(
+                        f"User {telegram_id} not in chat {chat_id}"
+                    )
+
+                player_result = await session.execute(
+                    select(Player).where(
+                        Player.game_id == game.game_id,
+                        Player.user_id == user.user_id,
+                        Player.is_active == True,
+                    )
+                )
+                if player_result.scalar_one_or_none() is None:
+                    raise PlayerNotFoundError(
+                        f"User {telegram_id} is not an active player "
+                        f"in game {game.game_id}"
+                    )
+
+                game.status = StatusEnum.finished
+
+                round_ = await self._current_round(session, game.game_id)
+                round_id: int | None = None
+                if round_ is not None:
+                    round_.status = RoundEnum.timeout
+                    round_id = round_.round_id
+
+                return game.game_id, round_id
 
     async def get_active_game_id(self, chat_id: int) -> int | None:
         async with self._session() as session:

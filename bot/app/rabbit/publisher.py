@@ -7,7 +7,7 @@ import aio_pika
 import aio_pika.abc
 from aio_pika import DeliveryMode, ExchangeType, Message
 
-from bot.app.rabbit.messages import BaseMessage, IncomingKey
+from app.rabbit.messages import BaseMessage, IncomingKey
 
 if TYPE_CHECKING:
     from app.context import BotContext
@@ -55,6 +55,6 @@ class RabbitPublisher:
             ),
             routing_key=key.value,
         )
-        self.logger.debug(
+        self.logger.info(
             "Published command '%s': %d bytes", key.value, len(body)
         )

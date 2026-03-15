@@ -8,6 +8,7 @@ from app.rabbit.messages import (
     GameCreateCommand,
     GameJoinCommand,
     GameStartCommand,
+    GameStopCommand,
     IncomingKey,
     VoteCommand,
     WordSubmitCommand,
@@ -19,6 +20,7 @@ if TYPE_CHECKING:
 
 
 CMD_NEW_GAME = "/new_game"
+CMD_STOP_GAME = "/stop_game"
 CMD_HELP = "/help"
 
 
@@ -35,9 +37,9 @@ class TGUpdateHandler:
     def pub(self):
         return self.ctx.publisher
 
-    @staticmethod
-    def _mention(telegram_id: int) -> str:
-        return f'<a href="tg://user?id={telegram_id}">{telegram_id}</a>'
+    def _mention(self, telegram_id: int) -> str:
+        name = self.ctx.users.get(telegram_id, str(telegram_id))
+        return f'<a href="tg://user?id={telegram_id}">{name}</a>'
 
     async def handle(self, update: UpdateObject) -> None:
         try:
@@ -62,10 +64,16 @@ class TGUpdateHandler:
         username = msg.from_.username
         firstname = msg.from_.first_name
 
+        self.ctx.users[telegram_id] = f"@{username}" if username else firstname
+
         if text.startswith(CMD_NEW_GAME):
             await self._cmd_new_game(
                 chat_id, chat_type, telegram_id, username, firstname
             )
+            return
+
+        if text.startswith(CMD_STOP_GAME):
+            await self._cmd_stop_game(chat_id, chat_type, telegram_id)
             return
 
         if text.startswith(CMD_HELP):
@@ -133,12 +141,28 @@ class TGUpdateHandler:
             ),
         )
 
+    async def _cmd_stop_game(
+        self, chat_id: int, chat_type: str, telegram_id: int
+    ) -> None:
+        if chat_type == "private":
+            await self.tg.send_message(
+                chat_id,
+                "Игру можно остановить только в группе или супергруппе.",
+            )
+            return
+
+        await self.pub.publish(
+            IncomingKey.GAME_STOP,
+            GameStopCommand(chat_id=chat_id, telegram_id=telegram_id),
+        )
+
     async def _cmd_help(self, chat_id: int) -> None:
         text = (
             "📖 Правила игры:\n"
             "• /new_game — создать новую игру\n"
+            "• /stop_game — досрочно завершить игру (только участник)\n"
             "• Нажми «Присоединиться» чтобы войти в игру\n"
-            "• Нажми «Начать» когда все собрались\n"
+            "• Нажми «Начать», когда все собрались\n"
             "• Отправляй слово на нужную букву в чат\n"
             "• Голосуй за слова других кнопками под сообщением\n"
             "• Не успел или слово отклонено — выбываешь\n"
@@ -152,6 +176,8 @@ class TGUpdateHandler:
         username = cb.from_.username
         firstname = cb.from_.first_name
         chat_id = cb.message.chat.id if cb.message else 0
+
+        self.ctx.users[telegram_id] = f"@{username}" if username else firstname
 
         parts = data.split(":")
 
@@ -228,7 +254,7 @@ class TGUpdateHandler:
                 telegram_id=telegram_id,
             ),
         )
-        await self.tg.answer_callback_query(callback_id, "Игра начинается!")
+        await self.tg.answer_callback_query(callback_id, "")
 
     async def _cb_vote(
         self,
@@ -249,7 +275,4 @@ class TGUpdateHandler:
                 vote=vote,
             ),
         )
-        answer = (
-            "✅ Вы проголосовали «да»" if vote else "❌ Вы проголосовали «нет»"
-        )
-        await self.tg.answer_callback_query(callback_id, answer)
+        await self.tg.answer_callback_query(callback_id, "Голос отправлен")

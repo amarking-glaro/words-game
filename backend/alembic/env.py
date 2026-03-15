@@ -1,4 +1,7 @@
 import asyncio
+import os
+from sqlalchemy.ext.asyncio import create_async_engine
+from alembic import context
 from logging.config import fileConfig
 
 from sqlalchemy import pool
@@ -12,12 +15,12 @@ import app.store.database.models
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
-config = context.config
+# config = context.config
 
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.
-if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+# if config.config_file_name is not None:
+#     fileConfig(config.config_file_name)
 
 # add your model's MetaData object here
 # for 'autogenerate' support
@@ -29,6 +32,21 @@ target_metadata = BaseModel.metadata
 # can be acquired:
 # my_important_option = config.get_main_option("my_important_option")
 # ... etc.
+
+config = context.config
+if config.config_file_name is not None:
+    fileConfig(config.config_file_name)
+
+
+def get_url() -> str:
+    host = os.getenv("DB_HOST", "localhost")
+    port = os.getenv("DB_PORT", "5432")
+    user = os.getenv("DB_USER", "bot_user")
+    password = os.getenv("DB_PASSWORD", "bot_pass")
+    db = os.getenv("DB_NAME", "words_bot")
+    return f"postgresql+asyncpg://{user}:{password}@{host}:{port}/{db}"
+
+config.set_main_option("sqlalchemy.url", get_url())
 
 
 def run_migrations_offline() -> None:

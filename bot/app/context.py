@@ -2,10 +2,13 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
-from bot.app.handlers import BackendEventHandler, TGUpdateHandler
-from bot.app.rabbit import RabbitPublisher
-from bot.app.tg_api import TGApiAccessor
+if TYPE_CHECKING:
+    from app.handlers.event_handler import BackendEventHandler
+    from app.handlers.tg_handler import TGUpdateHandler
+    from app.rabbit.publisher import RabbitPublisher
+    from app.tg_api.accessor import TGApiAccessor
 
 
 @dataclass
@@ -25,6 +28,7 @@ class BotContext:
 
     queue: asyncio.Queue = field(default_factory=asyncio.Queue)
     active_rounds: dict[int, ActiveRound] = field(default_factory=dict)
+    users: dict[int, str] = field(default_factory=dict)  # telegram_id -> display name
 
     tg_accessor: TGApiAccessor | None = None
     publisher: RabbitPublisher | None = None
