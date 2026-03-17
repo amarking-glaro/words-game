@@ -44,7 +44,8 @@ jobs:
           DB_USER: bot_user
           DB_PASSWORD: bot_pass
           DB_NAME: words_bot_test
-        run: uv run alembic -c backend/alembic.ini upgrade head
+        working-directory: backend
+        run: uv run alembic upgrade head
 
       - name: Run tests
         env:
