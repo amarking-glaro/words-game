@@ -46,3 +46,17 @@ class TestCreateGame:
             firstname="Alice",
         )
         assert new_game_id != game_id
+    
+    async def test_different_chats_can_have_simultaneous_games(
+        self, store: Store
+    ):
+        """Активные игры в разных чатах не мешают друг другу"""
+        game_id_1, _ = await store.game.create_game(
+            chat_id=100, chat_type=CHAT_TYPE,
+            telegram_id=USER_1_TID, username=None, firstname="Alice",
+        )
+        game_id_2, _ = await store.game.create_game(
+            chat_id=200, chat_type=CHAT_TYPE,
+            telegram_id=USER_1_TID, username=None, firstname="Alice",
+        )
+        assert game_id_1 != game_id_2

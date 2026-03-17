@@ -28,6 +28,8 @@ class BotContext:
 
     queue: asyncio.Queue = field(default_factory=asyncio.Queue)
     active_rounds: dict[int, ActiveRound] = field(default_factory=dict)
+    # chat_id -> telegram_id of player who submitted the current word (voting phase)
+    active_word_authors: dict[int, int] = field(default_factory=dict)
     users: dict[int, str] = field(default_factory=dict)  # telegram_id -> display name
 
     tg_accessor: TGApiAccessor | None = None

@@ -48,7 +48,6 @@ def get_url() -> str:
 
 config.set_main_option("sqlalchemy.url", get_url())
 
-
 def run_migrations_offline() -> None:
     """Run migrations in 'offline' mode.
 

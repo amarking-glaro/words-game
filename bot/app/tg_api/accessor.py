@@ -7,7 +7,6 @@ from urllib.parse import urlencode
 
 from aiohttp import ClientTimeout
 from aiohttp.client import ClientSession
-
 from app.tg_api.dataclasses import (
     AnswerCallbackResponse,
     EditMessageResponse,

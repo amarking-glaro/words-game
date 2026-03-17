@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-from datetime import timedelta, timezone
-from datetime import datetime as dt
+from datetime import datetime as dt, timedelta, timezone
 from logging import getLogger
 from typing import TYPE_CHECKING
 

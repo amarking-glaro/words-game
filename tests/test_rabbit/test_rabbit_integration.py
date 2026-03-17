@@ -1,10 +1,11 @@
 import asyncio
+
 import aio_pika
 import pytest
-from testcontainers.rabbitmq import RabbitMqContainer
-
 from app.store.rabbit.accessor import RabbitAccessor
 from app.store.rabbit.messages import GameCreateCommand, IncomingKey
+from testcontainers.rabbitmq import RabbitMqContainer
+
 from tests.test_rabbit.common import _make_app
 
 

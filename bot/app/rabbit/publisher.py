@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING
 import aio_pika
 import aio_pika.abc
 from aio_pika import DeliveryMode, ExchangeType, Message
-
 from app.rabbit.messages import BaseMessage, IncomingKey
 
 if TYPE_CHECKING:

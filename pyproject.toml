@@ -244,4 +244,5 @@ filterwarnings = [
     "ignore::DeprecationWarning:pytest_asyncio.plugin.*:",
     "ignore::DeprecationWarning",
 ]
-
+pythonpath = ["backend"]
+testpaths = ["tests"]

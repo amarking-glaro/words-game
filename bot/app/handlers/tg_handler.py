@@ -265,6 +265,12 @@ class TGUpdateHandler:
         telegram_id: int,
         vote: bool,
     ) -> None:
+        if self.ctx.active_word_authors.get(chat_id) == telegram_id:
+            await self.tg.answer_callback_query(
+                callback_id, "Нельзя голосовать за своё слово"
+            )
+            return
+
         await self.pub.publish(
             IncomingKey.ROUND_VOTE,
             VoteCommand(

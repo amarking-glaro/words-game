@@ -5,10 +5,9 @@ import logging
 import os
 from asyncio import Queue
 
+import yaml
 from aiohttp import TCPConnector
 from aiohttp.client import ClientSession
-import yaml
-
 from app.context import BotContext
 from app.handlers.event_handler import BackendEventHandler
 from app.handlers.tg_handler import TGUpdateHandler

@@ -1,9 +1,8 @@
 import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import pytest
 import aio_pika
-
+import pytest
 from app.store.rabbit.accessor import RabbitAccessor
 from app.store.rabbit.messages import (
     GameCreateCommand,
@@ -11,6 +10,7 @@ from app.store.rabbit.messages import (
     OutgoingKey,
     WordSubmitResultEvent,
 )
+
 from tests.test_rabbit.common import _make_app, _make_channel_mock
 
 

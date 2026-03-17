@@ -56,8 +56,6 @@ class Config:
     broker: Broker | None = None
 
 
-import os
-
 def read_secret(name: str) -> str:
     file_path = os.getenv(f"{name}_FILE")
     if file_path:

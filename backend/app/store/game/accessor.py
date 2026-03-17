@@ -647,22 +647,21 @@ class GameAccessor(BaseAccessor):
                                 f"got '{word[0].lower()}'"
                             )
 
-                # проверка повтора (если включено)
+                # проверка повтора
                 rule = await self._get_rule(session, game.chat_id)
-                if rule.rules.get("no_repeat"):
-                    used = await session.execute(
-                        select(Word)
-                        .join(Player, Word.player_id == Player.player_id)
-                        .where(
-                            Player.game_id == game_id,
-                            Word.vote_result == VoteEnum.accepted,
-                            func.lower(Word.word) == word.lower(),
-                        )
+                used = await session.execute(
+                    select(Word)
+                    .join(Player, Word.player_id == Player.player_id)
+                    .where(
+                        Player.game_id == game_id,
+                        Word.vote_result == VoteEnum.accepted,
+                        func.lower(Word.word) == word.lower(),
                     )
-                    if used.scalar_one_or_none() is not None:
-                        raise InvalidWordError(
-                            f"Word '{word}' was already used in this game"
-                        )
+                )
+                if used.scalar_one_or_none() is not None:
+                    raise InvalidWordError(
+                        f"Word '{word}' was already used in this game"
+                    )
 
                 new_word = Word(
                     player_id=player.player_id,
@@ -970,7 +969,7 @@ class GameAccessor(BaseAccessor):
 
     async def auto_start_game(self, game_id: int) -> GameStartResult | None:
         """
-        Автозапуск игры планировщиком (без проверки telegram_id).
+        Вызывается после истечения таймера начала игры.
         Возвращает None, если игра уже не в статусе waiting.
         """
         async with self._session() as session:

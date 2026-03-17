@@ -5,13 +5,12 @@ from collections.abc import AsyncIterator, Iterator
 
 import pytest
 from aiohttp.test_utils import loop_context
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
-
 from app.store import Store
 from app.store.database.sqlalchemy_base import BaseModel
 from app.web.app import Application, setup_app
 from app.web.config import Config
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from .fixtures import *
 

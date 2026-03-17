@@ -2,7 +2,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 
 def _make_app() -> MagicMock:
-    """Создание поддельного приложения для RabbitAccessor."""
+    """Создание приложения для RabbitAccessor."""
     app = MagicMock()
     app.config.broker.host = "localhost"
     app.config.broker.port = 5672

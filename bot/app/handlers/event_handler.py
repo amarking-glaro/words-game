@@ -130,6 +130,7 @@ class BackendEventHandler:
         self, event: WordSubmitResultEvent
     ) -> None:
         self.ctx.active_rounds.pop(event.chat_id, None)
+        self.ctx.active_word_authors[event.chat_id] = event.author_telegram_id
 
         keyboard = [
             [
@@ -177,6 +178,7 @@ class BackendEventHandler:
                 f"Игрок {self._mention(event.eliminated_telegram_id)} выбывает!"
             )
 
+        self.ctx.active_word_authors.pop(event.chat_id, None)
         if event.game_finished:
             lines.append("")
             lines.append(
@@ -217,6 +219,7 @@ class BackendEventHandler:
 
     async def _on_game_stopped(self, event: GameStoppedEvent) -> None:
         self.ctx.active_rounds.pop(event.chat_id, None)
+        self.ctx.active_word_authors.pop(event.chat_id, None)
         await self.tg.send_message(
             event.chat_id,
             f"🛑 Игра остановлена игроком "
@@ -225,17 +228,13 @@ class BackendEventHandler:
 
     async def _on_game_cancelled(self, event: GameCancelledEvent) -> None:
         self.ctx.active_rounds.pop(event.chat_id, None)
+        self.ctx.active_word_authors.pop(event.chat_id, None)
         await self.tg.send_message(
             event.chat_id,
             "❌ Игра отменена: недостаточно игроков для старта.",
         )
 
     async def _on_error(self, event: ErrorEvent) -> None:
-        expected_letter = ''
-        answered_letter = ''
-        if event.error_code == 'invalid_word':
-            expected_letter = event.error_message.split("'")[1]
-            answered_letter = event.error_message.split("'")[3]
         messages = {
             "game_already_exists": "В этом чате уже есть активная игра.",
             "game_not_found": "Игра не найдена.",
@@ -247,12 +246,24 @@ class BackendEventHandler:
             "already_in_game": "Вы уже участвуете в этой игре.",
             "not_your_turn": "Сейчас не ваш ход.",
             "wrong_round_status": "Сейчас нельзя выполнить это действие.",
-            "invalid_word": f"Недопустимое слово. Слово должно начинаться с "
-            f"{expected_letter}, а начинается с {answered_letter}",
             "already_voted": "Вы уже проголосовали за это слово.",
             "player_not_found": "Вы не участвуете в этой игре.",
         }
-        text = messages.get(event.error_code, f"Ошибка: {event.error_message}")
+
+        if event.error_code == "invalid_word":
+            msg = event.error_message
+            if "already used" in msg:
+                parts = msg.split("'")
+                word = parts[1] if len(parts) > 1 else ""
+                text = f"Слово «{word}» уже использовалось в этой игре."
+            else:
+                parts = msg.split("'")
+                expected = parts[1] if len(parts) > 1 else "?"
+                text = f"Слово должно начинаться на «{expected.upper()}»."
+        else:
+            text = messages.get(
+                event.error_code, f"Ошибка: {event.error_message}"
+            )
 
         if event.telegram_id:
             text = (

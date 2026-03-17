@@ -1,5 +1,4 @@
 import pytest
-
 from app.store import Store
 from app.store.game.accessor import (
     AlreadyVotedError,
@@ -11,6 +10,7 @@ from app.store.game.accessor import (
     NotEnoughPlayersError,
     NotYourTurnError,
     PlayerAlreadyInGameError,
+    PlayerNotFoundError,
     WordSubmitResult,
     WrongRoundStatusError,
 )
