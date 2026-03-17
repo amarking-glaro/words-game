@@ -7,16 +7,14 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# builder
 FROM base AS builder
 
-COPY --from=ghcr.io/astral-sh/uv:0.4.15 /uv /usr/local/bin/uv
+COPY --from=ghcr.io/astral-sh/uv:0.10.11 /uv /usr/local/bin/uv
 
 COPY pyproject.toml uv.lock ./
 
 RUN uv sync --frozen --no-dev --no-install-project
 
-# runtime
 FROM base AS runtime
 
 COPY --from=builder /app/.venv /app/.venv
