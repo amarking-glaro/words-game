@@ -93,7 +93,7 @@ class TGUpdateHandler:
     ) -> None:
         if chat_type == "private":
             await self.tg.send_message(
-                chat_id, "Игру можно начать только в группе или супергруппе."
+                chat_id, "ИИИгру можно начать только в группе или супергруппе."
             )
             return
 
