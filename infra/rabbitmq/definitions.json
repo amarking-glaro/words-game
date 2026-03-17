@@ -1,0 +1,70 @@
+{
+  "users": [
+    {
+      "name": "bot_user",
+      "password_hash": "NYsxhLck3TzkPL+uk2OU8y4n01F9SzDEJOL9c2d0IZpdLr9m",
+      "hashing_algorithm": "rabbit_password_hashing_sha256",
+      "tags": "administrator"
+    }
+  ],
+  "permissions": [
+    {
+      "user": "bot_user",
+      "vhost": "/",
+      "configure": ".*",
+      "write": ".*",
+      "read": ".*"
+    }
+  ],
+  "vhosts": [
+    { "name": "/" }
+  ],
+  "exchanges": [
+    {
+      "name": "game_events",
+      "vhost": "/",
+      "type": "topic",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    }
+  ],
+  "queues": [
+    {
+      "name": "backend_commands",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-message-ttl": 3600000
+      }
+    },
+    {
+      "name": "bot_events",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-message-ttl": 3600000
+      }
+    }
+  ],
+  "bindings": [
+    { "source": "game_events", "vhost": "/", "destination": "backend_commands", "destination_type": "queue", "routing_key": "game.create",       "arguments": {} },
+    { "source": "game_events", "vhost": "/", "destination": "backend_commands", "destination_type": "queue", "routing_key": "game.join",         "arguments": {} },
+    { "source": "game_events", "vhost": "/", "destination": "backend_commands", "destination_type": "queue", "routing_key": "game.start",        "arguments": {} },
+    { "source": "game_events", "vhost": "/", "destination": "backend_commands", "destination_type": "queue", "routing_key": "game.stop",         "arguments": {} },
+    { "source": "game_events", "vhost": "/", "destination": "backend_commands", "destination_type": "queue", "routing_key": "round.word_submit",  "arguments": {} },
+    { "source": "game_events", "vhost": "/", "destination": "backend_commands", "destination_type": "queue", "routing_key": "round.vote",         "arguments": {} },
+
+    { "source": "game_events", "vhost": "/", "destination": "bot_events", "destination_type": "queue", "routing_key": "game.started",       "arguments": {} },
+    { "source": "game_events", "vhost": "/", "destination": "bot_events", "destination_type": "queue", "routing_key": "game.finished",      "arguments": {} },
+    { "source": "game_events", "vhost": "/", "destination": "bot_events", "destination_type": "queue", "routing_key": "game.stopped",       "arguments": {} },
+    { "source": "game_events", "vhost": "/", "destination": "bot_events", "destination_type": "queue", "routing_key": "game.cancelled",     "arguments": {} },
+    { "source": "game_events", "vhost": "/", "destination": "bot_events", "destination_type": "queue", "routing_key": "round.started",      "arguments": {} },
+    { "source": "game_events", "vhost": "/", "destination": "bot_events", "destination_type": "queue", "routing_key": "word.submit_result", "arguments": {} },
+    { "source": "game_events", "vhost": "/", "destination": "bot_events", "destination_type": "queue", "routing_key": "round.result",       "arguments": {} },
+    { "source": "game_events", "vhost": "/", "destination": "bot_events", "destination_type": "queue", "routing_key": "player.joined",      "arguments": {} },
+    { "source": "game_events", "vhost": "/", "destination": "bot_events", "destination_type": "queue", "routing_key": "error",              "arguments": {} }
+  ]
+}

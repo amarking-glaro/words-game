@@ -1,0 +1,60 @@
+name: Tests
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: bot_user
+          POSTGRES_PASSWORD: bot_pass
+          POSTGRES_DB: words_bot_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U bot_user -d words_bot_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.10.11"
+
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      - name: Run migrations
+        env:
+          DB_HOST: localhost
+          DB_PORT: 5432
+          DB_USER: bot_user
+          DB_PASSWORD: bot_pass
+          DB_NAME: words_bot_test
+        working-directory: backend
+        run: uv run alembic upgrade head
+
+      - name: Run tests
+        env:
+          DB_HOST: localhost
+          DB_PORT: 5432
+          DB_USER: bot_user
+          DB_PASSWORD: bot_pass
+          DB_NAME: words_bot_test
+          RABBIT_PASSWORD: bot_pass
+          TG_BOT_TOKEN: 8763497234:AAHko3A6a3
+          TG_API_PATH: https://api.telegram.org/bot
+        run: uv run pytest tests/

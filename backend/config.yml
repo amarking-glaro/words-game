@@ -1,0 +1,19 @@
+session:
+  lifetime: 86400
+  cookie_name: cookie_id
+  http_only: true
+  secure: false
+admin:
+  email: admin@admin.com
+  password: admin_radmin
+database:
+  host: postgres
+  port: 5432
+  user: bot_user
+  database: words_bot
+bot:
+  polling_timeout: 30
+broker:
+  host: rabbitmq
+  port: 5672
+  user: bot_user

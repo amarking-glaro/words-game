@@ -1,0 +1,82 @@
+version: "3.9"
+
+networks:
+  internal:
+
+services:
+
+  postgres:
+    image: postgres:16-alpine
+    networks: [internal]
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: bot_user
+      POSTGRES_DB: words_bot
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "check_running"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks: [internal]
+    ports:
+      - "5672:5672"
+      - "15672:15672"         # management UI
+    environment:
+      RABBITMQ_DEFAULT_USER: bot_user
+      RABBITMQ_DEFAULT_PASS: ${RABBIT_PASSWORD}
+    volumes:
+      - rabbitdata:/var/lib/rabbitmq
+      - ../infra/rabbitmq/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro
+      - ../infra/rabbitmq/definitions.json:/etc/rabbitmq/definitions.json:ro
+
+  backend:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+    networks: [internal]
+    ports:
+      - "8080:8080"
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_USER: bot_user
+      DB_NAME: words_bot
+      DB_PASSWORD: ${DB_PASSWORD}
+      RABBIT_HOST: rabbitmq
+      RABBIT_PORT: "5672"
+      RABBIT_USER: bot_user
+      RABBIT_PASSWORD: ${RABBIT_PASSWORD}
+    depends_on:
+      postgres:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+
+  bot:
+    build:
+      context: ..
+      dockerfile: bot/Dockerfile
+    networks: [internal]
+    environment:
+      RABBIT_HOST: rabbitmq
+      RABBIT_PORT: "5672"
+      RABBIT_USER: bot_user
+      RABBIT_PASSWORD: ${RABBIT_PASSWORD}
+      TG_BOT_TOKEN: ${TG_BOT_TOKEN}
+      TG_API_PATH: "https://api.telegram.org/bot"
+      TG_POLL_TIMEOUT: "25"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  rabbitdata:

@@ -1,0 +1,4 @@
+broker:
+  host: rabbitmq
+  port: 5672
+  user: bot_user
