@@ -73,7 +73,68 @@ class GameDetailSchema(Schema):
     players = fields.List(fields.Nested(PlayerSchema))
     rounds = fields.List(fields.Nested(RoundSchema))
 
-# веб-схемы
+# response schemes
+
+class GameCreateResponseSchema(Schema):
+    game_id = fields.Int()
+    chat_id = fields.Int()
+    telegram_id = fields.Int()
+
+
+class GameJoinResponseSchema(Schema):
+    game_id = fields.Int()
+    chat_id = fields.Int()
+    telegram_id = fields.Int()
+
+
+class GameStartResponseSchema(Schema):
+    game_id = fields.Int()
+    chat_id = fields.Int()
+    player_ids = fields.List(fields.Int())
+    first_round_id = fields.Int()
+    first_telegram_id = fields.Int()
+    deadline_at = fields.Function(lambda obj: obj.deadline_at.isoformat())
+
+
+class GameStopResponseSchema(Schema):
+    game_id = fields.Int()
+    chat_id = fields.Int()
+    stopped_by_telegram_id = fields.Int()
+
+
+class WordSubmitResponseSchema(Schema):
+    word_id = fields.Int()
+    word = fields.Str()
+    round_id = fields.Int()
+    vote_deadline_at = fields.Function(
+        lambda obj: obj.vote_deadline_at.isoformat()
+    )
+
+
+class VoteResponseSchema(Schema):
+    voting_closed = fields.Bool()
+    accepted = fields.Bool(allow_none=True)
+    word_id = fields.Int()
+    word = fields.Str()
+    round_id = fields.Int()
+    yes_count = fields.Int()
+    no_count = fields.Int()
+    eliminated_telegram_id = fields.Int(allow_none=True)
+    reason = fields.Str(allow_none=True)
+    round_number = fields.Int()
+    game_finished = fields.Bool()
+    next_round_id = fields.Int(allow_none=True)
+    next_telegram_id = fields.Int(allow_none=True)
+    next_deadline_at = fields.Function(
+        lambda obj: obj.next_deadline_at.isoformat()
+        if obj.next_deadline_at
+        else None
+    )
+    winner_telegram_id = fields.Int(allow_none=True)
+    leaderboard = fields.List(fields.Dict())
+
+
+# request schemes
 
 class GameCreateRequestSchema(Schema):
     chat_id = fields.Int(required=True)
