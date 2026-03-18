@@ -1,5 +1,79 @@
 from marshmallow import Schema, fields, validate
 
+# схемы для аксессора
+
+class RuleSchema(Schema):
+    rule_id = fields.Int()
+    chat_id = fields.Int()
+    answer_delay = fields.Int()
+    vote_delay = fields.Int()
+    vote_threshold = fields.Float()
+
+
+class ChatSchema(Schema):
+    chat_id = fields.Int()
+    type = fields.Function(lambda obj: obj.type.value)
+    rule = fields.Nested(RuleSchema, allow_none=True)
+
+
+class TgUserSchema(Schema):
+    telegram_id = fields.Int()
+    username = fields.Str(allow_none=True)
+    firstname = fields.Str()
+
+
+class PlayerSchema(Schema):
+    player_id = fields.Int()
+    turn_order = fields.Int()
+    is_active = fields.Bool()
+    telegram_id = fields.Function(lambda obj: obj.user.telegram_id)
+    username = fields.Function(lambda obj: obj.user.username)
+    firstname = fields.Function(lambda obj: obj.user.firstname)
+
+
+class VoteSchema(Schema):
+    vote_id = fields.Int()
+    player_id = fields.Int()
+    vote = fields.Bool()
+
+
+class WordSchema(Schema):
+    word_id = fields.Int()
+    word = fields.Str()
+    vote_result = fields.Function(lambda obj: obj.vote_result.value)
+    submitted_at = fields.Function(lambda obj: obj.submitted_at.isoformat())
+    response_time_ms = fields.Int(allow_none=True)
+    votes = fields.List(fields.Nested(VoteSchema))
+
+
+class RoundSchema(Schema):
+    round_id = fields.Int()
+    status = fields.Function(lambda obj: obj.status.value)
+    started_at = fields.Function(lambda obj: obj.started_at.isoformat())
+    deadline_at = fields.Function(lambda obj: obj.deadline_at.isoformat())
+    current_player_id = fields.Int()
+    word = fields.Nested(WordSchema, allow_none=True)
+
+
+class GameListItemSchema(Schema):
+    game_id = fields.Int()
+    chat_id = fields.Int()
+    created_at = fields.Function(lambda obj: obj.created_at.isoformat())
+    status = fields.Function(lambda obj: obj.status.value)
+    winner_player_id = fields.Int(allow_none=True)
+    player_count = fields.Function(lambda obj: len(obj.players))
+
+
+class GameDetailSchema(Schema):
+    game_id = fields.Int()
+    chat_id = fields.Int()
+    created_at = fields.Function(lambda obj: obj.created_at.isoformat())
+    status = fields.Function(lambda obj: obj.status.value)
+    winner_player_id = fields.Int(allow_none=True)
+    players = fields.List(fields.Nested(PlayerSchema))
+    rounds = fields.List(fields.Nested(RoundSchema))
+
+# веб-схемы
 
 class GameCreateRequestSchema(Schema):
     chat_id = fields.Int(required=True)

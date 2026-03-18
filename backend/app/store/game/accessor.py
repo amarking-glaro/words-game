@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import random
-from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, TypeVar
 
@@ -24,133 +23,30 @@ from app.store.database.models import (
     Word,
 )
 
+from app.store.game.dataclasses import (
+    GameNotFoundError,
+    GameAlreadyExistsError,
+    GameNotWaitingError,
+    GameAlreadyFinishedError,
+    NotEnoughPlayersError,
+    PlayerNotFoundError,
+    PlayerAlreadyInGameError,
+    NotYourTurnError,
+    WrongRoundStatusError,
+    InvalidWordError,
+    AlreadyVotedError
+)
+
+from app.store.game.dataclasses import (
+    GameStartResult,
+    WordSubmitResult,
+    VoteResult,
+    LobbyTimeoutResult,
+    RoundTimeoutResult
+)
+
 if TYPE_CHECKING:
     from app.web.app import Application
-
-
-class GameError(Exception):
-    pass
-
-
-class GameNotFoundError(GameError):
-    pass
-
-
-class GameAlreadyExistsError(GameError):
-    pass
-
-
-class GameNotWaitingError(GameError):
-    pass
-
-
-class GameAlreadyFinishedError(GameNotWaitingError):
-    pass
-
-
-class NotEnoughPlayersError(GameError):
-    pass
-
-
-class PlayerNotFoundError(GameError):
-    pass
-
-
-class PlayerAlreadyInGameError(GameError):
-    pass
-
-
-class NotYourTurnError(GameError):
-    pass
-
-
-class WrongRoundStatusError(GameError):
-    pass
-
-
-class InvalidWordError(GameError):
-    pass
-
-
-class AlreadyVotedError(GameError):
-    pass
-
-
-@dataclass
-class GameStartResult:
-    game_id: int
-    chat_id: int
-    player_ids: list[int]  # telegram_id всех участников
-    first_round_id: int
-    first_telegram_id: int  # кто ходит первым
-    deadline_at: datetime
-
-
-@dataclass
-class WordSubmitResult:
-    word_id: int
-    word: str
-    chat_id: int
-    round_id: int
-    vote_deadline_at: datetime
-
-
-@dataclass
-class VoteResult:
-    voting_closed: bool
-    accepted: bool | None  # None, если голосование ещё идёт
-    word_id: int
-    word: str
-    chat_id: int
-    round_id: int
-    yes_count: int
-    no_count: int
-    # заполняются, только если voting_closed == True
-    eliminated_telegram_id: int | None = None
-    reason: str | None = None  # "vote_rejected"
-    next_round_id: int | None = None
-    next_telegram_id: int | None = None
-    next_deadline_at: datetime | None = None
-    game_finished: bool = False
-    winner_telegram_id: int | None = None
-    leaderboard: list[dict] = field(default_factory=list)
-    round_number: int = 0
-    last_word: str | None = None
-
-
-@dataclass
-class LobbyTimeoutResult:
-    game_id: int
-    chat_id: int
-    started: bool
-    # заполняется только если started=True
-    player_ids: list[int] = field(default_factory=list)
-    first_round_id: int | None = None
-    first_telegram_id: int | None = None
-    deadline_at: datetime | None = None
-
-
-@dataclass
-class RoundTimeoutResult:
-    game_id: int
-    chat_id: int
-    round_id: int
-    round_number: int
-    # None когда слово принято по итогам частичного голосования
-    eliminated_telegram_id: int | None = None
-    game_finished: bool = False
-    winner_telegram_id: int | None = None
-    leaderboard: list[dict] = field(default_factory=list)
-    next_round_id: int | None = None
-    next_telegram_id: int | None = None
-    next_deadline_at: datetime | None = None
-    # заполняются при таймауте в фазе voting
-    accepted: bool | None = None
-    word_id: int | None = None
-    word: str | None = None
-    yes_count: int = 0
-    no_count: int = 0
-    last_word: str | None = None
 
 
 T = TypeVar('T', VoteResult, RoundTimeoutResult)
@@ -883,7 +779,7 @@ class GameAccessor(BaseAccessor):
                 )
 
                 if round_.status == RoundEnum.waiting_word:
-                    # игрок не подал слово — выбывает по таймауту
+                    # игрок не подал слово - выбывает по таймауту
                     round_.status = RoundEnum.timeout
                     eliminated.is_active = False
                     eliminated.eliminated_round_id = round_id
@@ -903,7 +799,7 @@ class GameAccessor(BaseAccessor):
                     )
 
                 else:  # RoundEnum.voting
-                    # голосование не завершилось — считаем по имеющимся голосам
+                    # голосование не завершилось - считаем по имеющимся голосам
                     votes_result = await session.execute(
                         select(Vote).where(Vote.word_id == round_.word_id)
                     )
@@ -919,8 +815,8 @@ class GameAccessor(BaseAccessor):
                         for p in all_active
                         if p.player_id != round_.current_player_id
                     ]
-                    # никто не проголосовал — слово принимается по умолчанию,
-                    # если голоса есть — применяем порог
+                    # никто не проголосовал - слово принимается по умолчанию,
+                    # если голоса есть - применяем порог
                     if not all_votes:
                         accepted = True
                     elif voters:
@@ -1165,3 +1061,121 @@ class GameAccessor(BaseAccessor):
                 }
                 for game, round_ in result.all()
             ]
+
+    # методы для web-интерфейса
+
+    async def get_game_by_id(self, game_id: int) -> dict | None:
+        """Базовая информация об игре по game_id"""
+        from app.game_web.schemes import GameListItemSchema
+
+        async with self._session() as session:
+            result = await session.execute(
+                select(Game)
+                .where(Game.game_id == game_id)
+                .options(selectinload(Game.players))
+            )
+            game = result.scalar_one_or_none()
+            if game is None:
+                return None
+            return GameListItemSchema().dump(game)
+
+    async def list_games(
+        self,
+        status: str | None = None,
+        chat_id: int | None = None,
+        page: int = 1,
+        page_size: int = 20,
+    ) -> tuple[list[dict], int]:
+        """Список игр по страницам. Возвращает (games, total)"""
+        from app.game_web.schemes import GameListItemSchema
+
+        async with self._session() as session:
+            filters = []
+            if status is not None:
+                filters.append(Game.status == StatusEnum(status))
+            if chat_id is not None:
+                filters.append(Game.chat_id == chat_id)
+
+            count_q = select(func.count(Game.game_id))
+            if filters:
+                count_q = count_q.where(*filters)
+            total = (await session.execute(count_q)).scalar_one()
+
+            data_q = select(Game).options(selectinload(Game.players))
+            if filters:
+                data_q = data_q.where(*filters)
+            data_q = (
+                data_q
+                .order_by(Game.created_at.desc())
+                .offset((page - 1) * page_size)
+                .limit(page_size)
+            )
+            games = list((await session.execute(data_q)).scalars().all())
+            schema = GameListItemSchema()
+            return [schema.dump(g) for g in games], total
+
+    async def get_game_detail(self, game_id: int) -> dict | None:
+        """Полная информация об игре: игроки, раунды, слова, голоса"""
+        from app.game_web.schemes import GameDetailSchema
+
+        async with self._session() as session:
+            result = await session.execute(
+                select(Game)
+                .where(Game.game_id == game_id)
+                .options(
+                    selectinload(Game.players).selectinload(Player.user),
+                    selectinload(Game.rounds)
+                    .selectinload(Round.word)
+                    .selectinload(Word.votes),
+                )
+            )
+            game = result.scalar_one_or_none()
+            if game is None:
+                return None
+            game.players.sort(key=lambda p: p.turn_order)
+            game.rounds.sort(key=lambda r: r.started_at)
+            return GameDetailSchema().dump(game)
+
+    async def list_chats(self) -> list[dict]:
+        """Список всех чатов с правилами"""
+        from app.game_web.schemes import ChatSchema
+
+        async with self._session() as session:
+            result = await session.execute(
+                select(Chat).options(selectinload(Chat.rule))
+            )
+            chats = list(result.scalars().all())
+            schema = ChatSchema()
+            return [schema.dump(c) for c in chats]
+
+    async def get_rule_for_chat(self, chat_id: int) -> dict | None:
+        """Правила чата. None, если правила ещё не заданы"""
+        from app.game_web.schemes import RuleSchema
+
+        async with self._session() as session:
+            result = await session.execute(
+                select(Rule).where(Rule.chat_id == chat_id)
+            )
+            rule = result.scalar_one_or_none()
+            if rule is None:
+                return None
+            return RuleSchema().dump(rule)
+
+    async def update_rule(
+        self,
+        chat_id: int,
+        answer_delay: int,
+        vote_delay: int,
+        vote_threshold: float,
+    ) -> dict:
+        """Обновить или создать правила чата"""
+        from app.game_web.schemes import RuleSchema
+
+        async with self._session() as session:
+            async with session.begin():
+                rule = await self._get_rule(session, chat_id)
+                rule.answer_delay = answer_delay
+                rule.vote_delay = vote_delay
+                rule.vote_threshold = vote_threshold
+                await session.flush()
+                return RuleSchema().dump(rule)
