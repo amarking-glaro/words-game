@@ -3,6 +3,10 @@ session:
   cookie_name: cookie_id
   http_only: true
   secure: false
+cors:
+  allowed_origins:
+    - "http://localhost:5173"
+    - "http://127.0.0.1:5173"
 admin:
   email: admin@admin.com
   password: admin_radmin

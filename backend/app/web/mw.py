@@ -1,6 +1,7 @@
 import json
 import typing
 
+import aiohttp.web
 from aiohttp.web_exceptions import HTTPException, HTTPUnprocessableEntity
 from aiohttp.web_middlewares import middleware
 from aiohttp_apispec import validation_middleware
@@ -59,8 +60,39 @@ async def error_handling_middleware(request: "Request", handler):
 
     return response
 
+@middleware
+async def cors_middleware(request: "Request", handler: typing.Callable):
+    origin = request.headers.get("Origin", "")
+    allowed = set(
+        request.app.config.cors.allowed_origins
+        if request.app.config and request.app.config.cors
+        else []
+    )
+
+    if origin and origin not in allowed:
+        if request.method == "OPTIONS":
+            return aiohttp.web.Response(status=200)
+        return await handler(request)
+
+    if request.method == "OPTIONS":
+        response = aiohttp.web.Response(status=200)
+    else:
+        response = await handler(request)
+
+    if origin and origin in allowed:
+        response.headers["Access-Control-Allow-Origin"] = origin
+        response.headers["Access-Control-Allow-Credentials"] = "true"
+
+    response.headers["Access-Control-Allow-Methods"] = (
+        "GET, POST, PUT, DELETE, OPTIONS, PATCH"
+    )
+    response.headers["Access-Control-Allow-Headers"] = "Content-Type"
+    response.headers["Access-Control-Max-Age"] = "86400"
+    return response
+
 
 def setup_middlewares(app: "Application"):
+    app.middlewares.append(cors_middleware)
     app.middlewares.append(auth_middleware)
     app.middlewares.append(error_handling_middleware)
     app.middlewares.append(validation_middleware)

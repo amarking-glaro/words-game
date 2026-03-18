@@ -48,12 +48,18 @@ class Broker:
 
 
 @dataclass
+class CorsConfig:
+    allowed_origins: list[str]
+
+
+@dataclass
 class Config:
     admin: AdminConfig
     session: SessionConfig | None = None
     bot: BotConfig | None = None
     database: DatabaseConfig | None = None
     broker: Broker | None = None
+    cors: CorsConfig | None = None
 
 
 def read_secret(name: str) -> str:
@@ -77,6 +83,7 @@ def setup_config(app: "Application", config_path: str):
     RABBIT_PASSWORD = read_secret("RABBIT_PASSWORD")
     raw_config["database"]["password"] = DB_PASSWORD
     raw_config["broker"]["password"] = RABBIT_PASSWORD
+    cors_raw = raw_config.get("cors", {})
     app.config = Config(
         session=SessionConfig(
             lifetime=raw_config["session"]["lifetime"],
@@ -90,4 +97,7 @@ def setup_config(app: "Application", config_path: str):
         ),
         database=DatabaseConfig(**raw_config["database"]),
         broker=Broker(**raw_config["broker"]),
+        cors=CorsConfig(
+            allowed_origins=cors_raw.get("allowed_origins", []),
+        ),
     )
