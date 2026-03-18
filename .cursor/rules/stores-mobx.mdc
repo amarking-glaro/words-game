@@ -1,0 +1,79 @@
+---
+description: Правила для MobX-сторов (глобальных и локальных)
+globs: "**/store/**/*.ts", "**/store/**/*.tsx"
+alwaysApply: false
+---
+
+# MobX-сторы
+
+## Общее
+
+- Сторы — классы. Использовать `makeAutoObservable` для простых сторов или `makeObservable` с явным перечислением полей для сложных. Не использовать декораторы `@observable` / `@action` и т.д.
+- При `makeObservable`: приватные поля и методы, участвующие в observable-декларации, указывать вторым generic-параметром: `makeObservable<this, TPrivateFields>(this, { ... })`.
+- Изменяемое состояние — только через `action`; чтение производного состояния — через `computed`. Не мутировать observable вне `action`.
+- `observer` и `useLocalObservable` импортировать из **`mobx-react-lite`** (a не `mobx-react`).
+- HTTP-запросы выполнять только через `_rootStore.apiStore.fetch<TResponse, TData>({ method, url, data, mock })`.
+- Для серверного состояния использовать обёртки **MobxQuery** и **MobxMutation** (TanStack Query + MobX). Опции передавать фабрикой: `new MobxQuery(this._getQueryOptions)` / `new MobxMutation(this._getMutationOptions)`.
+
+---
+
+## Глобальные сторы
+
+### Расположение и регистрация
+
+- Живут в `store/globals/<StoreName>/`: класс в `StoreName.ts`, интерфейс в `declarations.ts`, типы в `types.ts`, реэкспорт в `index.ts`.
+- Создаются в **RootStore**. Регистрируются в `store/globals/root/RootStore.ts` как `readonly`-свойства и объявляются в `store/globals/root/declarations.ts` в интерфейсе `IRootStore`.
+- Единственная точка входа в глобальный стор — **initStoreContext** в `store/globals/root/RootStore.ts`. Из корня экспортируются: синглтон-стор, `RootStoreContext`, `RootStoreProvider`, `useRootStore` (или `useStoreContext`).
+
+### Доступ
+
+- Для доступа к глобальным сторам в компонентах использовать **хуки из `store/hooks/globalStores.ts`**: `useAppParamsStore`, `useRouterStore` и др. При необходимости создать хук для нового стора. Не обращаться к стору через `useRootStore().userStore` и т.п. — только через соответствующий хук.
+- **useRootStore()** — только когда нужен сам RootStore (например, передача в `useLocalStore(() => new SomeStore(rootStore))` или доступ к сторам, для которых в globalStores ещё нет хука). Не использовать useRootStore для доступа к дочерним сторам.
+- В дочерних сторах (глобальных) root передаётся через конструктор: `constructor(private readonly _rootStore: IRootStore)`.
+
+### Интерфейс стора
+
+- Для каждого глобального стора — интерфейс в `declarations.ts` с префиксом `I` (например `IUserStore`). Публичный API стора описывать в интерфейсе; приватные поля и методы — не экспортировать в интерфейс.
+- Класс стора должен реализовывать этот интерфейс: `class UserStore implements IUserStore`.
+
+### Именование и структура
+
+- Приватные поля — с префиксом `_` (например `_user`). В `makeObservable` указывать их как `observable` или `observable.ref` в зависимости от необходимости отслеживания ссылки.
+- Методы, меняющие состояние, объявлять как `action`; геттеры производного состояния — как `computed`. Фабрики опций для MobxQuery/MobxMutation — приватные методы, не вносятся в `makeObservable`.
+- Опции для MobxQuery/MobxMutation задавать через приватные методы, возвращающие объект опций (в т.ч. `queryFn`/`mutationFn`), чтобы внутри вызывать `this._rootStore.apiStore.fetch` и иметь доступ к стору.
+
+---
+
+## Локальные сторы
+
+### Расположение и контекст
+
+- Живут в `store/locals/<StoreName>/`: класс в `StoreName.ts`, интерфейс в `declarations.ts`, контекст в `context.tsx`, типы в `types.ts`, реэкспорт в `index.ts`.
+- Локальный стор **обязательно** реализует **ILocalStore** из `store/interfaces`: интерфейс требует метод `destroy: VoidFunction`. В `destroy` выполнять отписки, сброс таймеров, сброс состояния, чтобы после ухода со страницы не срабатывали асинхронные колбэки и эффекты.
+- Контекст создаётся через **createContextLocalStore** из `utils/createContextLocalStore.tsx`: в контекст передаётся класс стора, на выходе — `Provider` и `useStore`. Пример: `export const { Provider: GamePageStoreProvider, useStore: useGamePageStore } = createContextLocalStore(GamePageStore);`.
+
+### Создание и провайдер
+
+- Экземпляр локального стора создаётся в странице (или родительском компоненте) через **useLocalStore** из `store/hooks`: `const gameStore = useLocalStore(() => new GamePageStore(rootStore));`. RootStore брать через `useRootStore()`.
+- **useLocalStore** при размонтировании вызывает `store.destroy()`, при изменении массива зависимостей — пересоздаёт стор (destroy + новый экземпляр). Передавать в зависимостях только то, от чего реально должно зависеть пересоздание стора.
+- Провайдер получает стор пропом: `<GamePageStoreProvider store={gameStore}>`. Дочерние компоненты получают стор через соответствующий хук: `useGamePageStore()`.
+
+### Интерфейс и конструктор
+
+- Публичный API — в интерфейсе в `declarations.ts` (например `IGamePageStore`). Класс реализует и `ILocalStore`, и этот интерфейс: `class GamePageStore implements ILocalStore, IGamePageStore`.
+- Конструктор принимает `IRootStore`: `constructor(private readonly _rootStore: IRootStore)`. Инициализация MobxQuery/MobxMutation в конструкторе; вызов `makeObservable` в конце конструктора с полным перечислением observable/action/computed.
+
+---
+
+## MobxQuery и MobxMutation
+
+- **MobxQuery** — для GET-подобных запросов: передаётся фабрика `() => QueryObserverOptions` с `queryKey`, `queryFn`, при необходимости `staleTime`, `refetchOnMount` и т.д. `queryFn` вызывается с контекстом запроса; внутри использовать `this._rootStore.apiStore.fetch`. Данные и статусы (isLoading, isError и т.д.) доступны как observable через геттеры.
+- **MobxMutation** — для мутаций (POST и т.д.): передаётся фабрика `() => MutationObserverOptions` с `mutationKey`, `mutationFn`, при необходимости `onSuccess`/`onError`. Вызов мутации — через `mutation.mutate(variables)` или `mutation.mutateAsync(variables)`.
+
+---
+
+## Краткий чеклист
+
+- Глобальный стор: в `store/globals/<Name>`, реализует интерфейс из `declarations.ts`, создаётся в RootStore, доступ через хуки из `store/hooks/globalStores.ts`.
+- Локальный стор: в `store/locals/<Name>`, реализует `ILocalStore` и свой интерфейс, контекст через `createContextLocalStore`, создание через `useLocalStore(() => new Store(rootStore))`, провайдер с пропом `store`, в компонентах — свой `useStore`, обязательно реализовать `destroy`.
+- Запросы — только через `apiStore.fetch`; серверное состояние — через MobxQuery/MobxMutation; observable — через `makeObservable` с явным перечислением полей и методов.
