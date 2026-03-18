@@ -1,0 +1,59 @@
+---
+description: Правила стилей и CSS Modules
+globs: "**/*.css"
+alwaysApply: false
+---
+
+# Стили
+
+## CSS Modules
+
+- Файлы модулей: `*.module.css` рядом с компонентом.
+- Импорт в компоненте: `import s from './Component.module.css';`.
+- Классы в JSX: `className={s.root}`, `className={cx(s.text, { [s.text_active]: isActive })}`.
+- Утилита **clsx** для условных и составных классов.
+
+## Корневая обёртка и структура классов
+
+- **Корневой элемент компонента всегда имеет класс `.root`.** Других имён для корневой обёртки не использовать.
+- **Вложенность классов не используется.** Все селекторы — плоские (на одном уровне), без вложенности типа `.root .item` или `.root > .header`. Вложенные классы применять только для модификаторов.
+- Дочерние элементы получают отдельные классы того же уровня: `.root`, `.title`, `.content`, `.footer` и т.д.
+- Модификаторы/состояния — вложенные классы: `.root_disabled`, `.root_state-success` (БЕМ-подобно).
+
+Пример (правильно):
+
+```css
+.root {
+  display: flex;
+  gap: 16px;
+}
+
+.title {
+  font-size: 20px;
+  color: var(--color-text);
+}
+
+.item {
+  position: relative;
+}
+
+.item_active {
+  background-color: var(--color-accent);
+}
+
+.item_state_success {
+  color: var(--color-success);
+}
+
+.item_state_fail {
+  color: var(--color-error);
+}
+```
+
+Неверно: нестандартные имена корня (`.wrapper`, `.container`), вложенные CSS-правила через препроцессор.
+
+## Общие правила
+
+- CSS-переменные для повторяемых значений (цвета, отступы): `var(--color-accent)`, `var(--spacing-md)`.
+- Кавычки в CSS: двойные.
+- Длина строки: до 100 символов.

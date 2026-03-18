@@ -1,0 +1,117 @@
+---
+description: Общие правила и архитектура проекта
+globs:
+alwaysApply: true
+---
+
+# Общие правила проекта
+
+## Обзор
+
+Webview приложение, которое встраивается в нативное мобильное приложение. Стек: **React 18 + TypeScript + Vite + MobX + TanStack Query + SCSS Modules**.
+
+## Технологии
+
+| Область | Технология |
+|---------|------------|
+| UI-фреймворк | React 19 |
+| UI-компоненты | antd 6 |
+| Язык | TypeScript 5 (strict) |
+| Сборка | Vite 7 + @vitejs/plugin-react |
+| Стили | CSS Modules (`*.module.css`) |
+| State management | MobX 6 + mobx-react-lite 4 (observer) |
+| Серверный стейт | TanStack React Query 5 (через обёртки MobxQuery / MobxMutation) |
+| Роутинг | react-router 7 (createBrowserRouter) |
+
+## Архитектура и структура `src/`
+
+```
+src/
+├── api/            # React Query провайдер (QueryClient)
+├── assets/         # Изображения и статические ресурсы
+├── components/
+│   ├── common/     # Переиспользуемые UI-компоненты (Button, Image, ScreenSpinner)
+│   └── special/    # Компоненты приложения (AppLayout, ErrorFallback)
+├── config/         # Конфигурация: API-эндпоинты, роутер, брейкпоинты, снэкбары
+├── entities/       # Сущности (users): client-типы, server-типы, нормализаторы
+├── mock/           # Моки для разработки
+├── pages/          # Страницы (DevPage, HomePage)
+├── store/
+│   ├── globals/    # Глобальные сторы (root, api, router, user, error, snackbar, sentry, appParams, externalApp, mobxQuery, mobxMutation, storage)
+│   ├── locals/     # Локальные сторы страниц
+│   ├── models/     # Доменные модели (AppStateModel)
+│   ├── hooks/      # useRootStore, useRootStoreInit, useLocalStore, globalStores
+│   └── interfaces/ # Интерфейсы сторов
+├── styles/         # Глобальные стили, миксины, тема, типографика
+├── types/          # Общие типы и декларации
+└── utils/          # Утилиты, хуки, хелперы
+```
+
+## Паттерны компонентов
+
+- **Один компонент = одна папка** в PascalCase: `Button/Button.tsx`, `Button/Button.module.css`, `Button/index.ts`.
+- Реэкспорт через `index.ts`: `export { default as Button } from './Button';`.
+- **Default export** обёрнутый в `React.memo`: `export default React.memo(ComponentName);`.
+- Для MobX-компонентов: оборачивать в `observer()` из `mobx-react-lite`.
+- Пропсы типизировать через `type TProps = { ... };` (префикс `T` для type alias).
+- Интерфейсы — с префиксом `I` (например `IRootStore`).
+- Импорт React: `import React from 'react';` или именованные импорты `import { useState } from 'react';`.
+
+## Именование переменных
+
+- **Булевы переменные и свойства** — называть так, чтобы по имени было ясно, что значение логическое. Использовать префиксы:
+  - `is` — состояние или признак: `isLoading`, `isVisible`, `isDisabled`;
+  - `has` — наличие чего-либо: `hasError`, `hasPermission`, `hasChildren`;
+  - `should` — необходимость действия или условия: `shouldValidate`, `shouldUpdate`;
+  - `can` — возможность действия: `canEdit`, `canSubmit`.
+- **Остальные переменные** — camelCase; осмысленные имена, избегать однобуквенных (кроме счётчиков `i`, `j` в циклах).
+- **Константы** (неизменяемые значения) — UPPER_SNAKE_CASE: `MAX_RETRIES`, `API_BASE_URL`.
+
+## State management
+
+Полные правила — в **`.cursor/rules/stores-mobx.mdc`**. Кратко: глобальные сторы — через хуки из `store/hooks/globalStores.ts`; сам RootStore — через `useRootStore()`. Локальные сторы — `useLocalStore(() => new Store(rootStore))`, провайдер с пропом `store`, доступ через свой хук из контекста. Запросы — только через `apiStore.fetch`.
+
+## API-слой и entities
+
+Правила работы с API, entities и моками — в **`.cursor/rules/api.mdc`**. Кратко: запросы только через `apiStore.fetch`; эндпоинты в `config/api/endpoints.ts`; ключи запросов в `config/api/queryKeys.ts`; сущности в `entities/<name>/` с server/client/normalize; данные API нормализовать через entity-нормализаторы; моки через `API_READY_STATE` и параметр `mock` в `fetch`.
+
+## Роутинг
+
+- Роуты определяются в `config/router/router.tsx` через `createBrowserRouter` из `react-router`.
+- Пути — enum `ERoutePath` в `config/router/paths.ts`.
+- Навигация — через `rootStore.routerStore` (методы `push`, `replace`, `goBack`).
+- **Не использовать** `useNavigate` напрямую — навигация только через `RouterStore`.
+
+## Стили
+
+Правила стилей вынесены в отдельный файл: **`.cursor/rules/styles.mdc`**. Кратко: CSS Modules (`*.module.css`), корневая обёртка всегда `.root`, без вложенности классов.
+
+## Алиасы импортов (tsconfig paths)
+
+Используй алиасы вместо относительных путей:
+- `components/*`, `assets/*`, `config/*`, `pages/*`, `store/*`, `styles/*`, `types/*`, `utils/*`, `mock/*`, `entities/*`, `api/*`
+
+Пример: `import { Button } from 'components/common/Button';` — **не** `../../components/common/Button`.
+
+## Линтинг и форматирование
+
+- **Не предлагать решение, которое не соответствует правилам линтеров.** Код должен проходить ESLint без ошибок; при сомнениях — проверять `eslint.config.js`. Не предлагать код, заведомо нарушающий эти правила.
+- **ESLint** (`.eslintrc.cjs`) + **Prettier** (`.prettierrc`) + **Stylelint** (`.stylelintrc.json`).
+- Max line length: **100** символов.
+- Отступы: **2 пробела**.
+- Кавычки: **одинарные** (JS/TS), **двойные** (SCSS).
+- Trailing comma: `es5`.
+- После правок запускать `yarn lint` и `yarn stylelint`.
+
+## Важные соглашения
+
+1. **Соответствие линтерам** — не предлагать код, нарушающий ESLint или Stylelint; при правках запускать `yarn lint` и `yarn stylelint`.
+2. **Не добавлять `any`** — типизируй код.
+3. **Не добавлять зависимости** без обсуждения — использовать уже имеющиеся в проекте.
+4. **Barrel exports** — каждая папка компонента/модуля имеет `index.ts`.
+5. **Naming**: файлы компонентов — PascalCase, утилиты/конфиги — camelCase; переменные — см. раздел «Именование переменных» (булевы — is/has/should/can и т.д.).
+6. **React.memo** — оборачивать компоненты по умолчанию.
+7. **observer** — оборачивать компоненты, которые читают MobX observable.
+8. При создании нового стора — следовать существующим паттернам в `store/globals/` или `store/locals/`.
+9. При создании новой страницы — создать папку в `pages/`, добавить роут в `config/router/`.
+10. При создании нового API-эндпоинта — добавить в `config/api/endpoints.ts`, создать entity в `entities/`.

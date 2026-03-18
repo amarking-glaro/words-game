@@ -1,0 +1,36 @@
+---
+description: Правила работы с API, entities и моками
+globs: "**/config/api/**", "**/entities/**", "**/store/**"
+alwaysApply: false
+---
+
+# API-слой и entities
+
+## Запросы
+
+- HTTP-запросы выполнять **только** через `apiStore.fetch<TResponse, TData>({ method, url, data, mock, ... })`. Не использовать нативный `fetch` или сторонние HTTP-клиенты напрямую. В сторах доступ к API через `this._rootStore.apiStore`; в компонентах — через сторы (MobxQuery/MobxMutation в сторах).
+
+## Эндпоинты
+
+- Определяются в **`config/api/endpoints.ts`**: объект `ENDPOINTS` с полями типа `{ method, url }`. Используется хелпер `createApiEndpoint(path, method)` и `API_URL` из `config/api/apiUrl.ts`.
+- Новый эндпоинт: добавить запись в `ENDPOINTS` и соответствующий ключ в `config/api/readyState.ts` (API_READY_STATE) и при необходимости в `config/api/queryKeys.ts` (QUERY_KEYS для TanStack Query).
+
+## Ключи запросов
+
+- Ключи для TanStack Query / MobxQuery / MobxMutation — в **`config/api/queryKeys.ts`** (`QUERY_KEYS` для запросов, `MUTATION_KEYS` для мутаций). Ключи задаются функциями, возвращающими массив; использовать в `queryKey` и `mutationKey`, например `MUTATION_KEYS.auth()`.
+
+## Паттерн entities
+
+- Сущности лежат в **`entities/<name>/`** (например `entities/game/`, `entities/users/`).
+- В каждой сущности:
+  - **`server.ts`** — типы ответов/тела запроса API (как приходит с бэкенда).
+  - **`client.ts`** — типы для использования в приложении (экраны, сторы, компоненты).
+  - **`normalize.ts`** — функции нормализации: server → client. Именование вида `normalizeWordList`, `normalizeAuth` и т.д.
+- **Всегда** нормализовать данные API через эти функции в `queryFn`/`mutationFn` сторов. Не использовать серверные типы в компонентах и не передавать «сырой» ответ API наружу без нормализации.
+- Ответ API часто обёрнут в общий формат; типы — в `store/globals/api/types.ts` (`TApiResponse<T>`, `TErrorResponseData`). Учитывать это в дженериках `apiStore.fetch`.
+
+## Моки
+
+- Включение/выключение моков по эндпоинтам — **`config/api/readyState.ts`**: объект `API_READY_STATE` с ключами как в `ENDPOINTS`. `true` — запрос идёт на бэкенд, `false` — подставляется мок.
+- Моки передаются в **`apiStore.fetch`** через параметр **`mock`**: `{ data: T, timeout?: number }`. Если для эндпоинта `API_READY_STATE[key] === false`, в вызов `fetch` передавать `mock: { data: mockData, timeout?: 1000 }` и т.п.; при `true` — `mock` не передавать.
+- Данные для моков хранить в **`mock/`** (например `mock/auth`, `mock/game`) и импортировать в сторы при формировании опций запроса.
