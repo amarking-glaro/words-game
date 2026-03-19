@@ -45,7 +45,25 @@ class InvalidWordError(GameError):
     pass
 
 
+class DictionaryCheckError(InvalidWordError):
+    def __init__(self, message: str, time_remaining_ms: int) -> None:
+        super().__init__(message)
+        self.time_remaining_ms = time_remaining_ms
+
+
+class SystemConcededError(GameError):
+    pass
+
+
 class AlreadyVotedError(GameError):
+    pass
+
+
+class DuelInviteNotFoundError(GameError):
+    pass
+
+
+class DuelInviteExpiredError(GameError):
     pass
 
 
@@ -96,11 +114,33 @@ class LobbyTimeoutResult:
     game_id: int
     chat_id: int
     started: bool
-    # заполняется только если started=True
+    # заполняется, только если started=True
     player_ids: list[int] = field(default_factory=list)
     first_round_id: int | None = None
     first_telegram_id: int | None = None
     deadline_at: datetime | None = None
+
+
+@dataclass
+class SoloWordSubmitResult:
+    word_id: int
+    word: str
+    chat_id: int
+    round_id: int
+    # ответ системы
+    system_word: str | None = None  # None, если система капитулировала
+    game_finished: bool = False
+    winner_telegram_id: int | None = None
+    leaderboard: list[dict] = field(default_factory=list)
+    next_round_id: int | None = None
+    next_deadline_at: datetime | None = None
+
+
+@dataclass
+class DuelInviteResult:
+    invite_id: int
+    token: str
+    game_id: int
 
 
 @dataclass

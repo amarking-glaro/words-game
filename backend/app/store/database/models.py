@@ -13,10 +13,11 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
+    Text,
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.store.database.sqlalchemy_base import BaseModel
@@ -28,6 +29,12 @@ class StatusEnum(enum.Enum):
     voting = "voting"
     paused = "paused"
     finished = "finished"
+
+
+class GameModeEnum(enum.Enum):
+    group = "group"
+    solo = "solo"
+    duel = "duel"
 
 
 class ChatTypeEnum(enum.Enum):
@@ -159,6 +166,12 @@ class Game(BaseModel):
         nullable=True,
     )
 
+    mode: Mapped[GameModeEnum] = mapped_column(
+        nullable=False,
+        default=GameModeEnum.group,
+        server_default=text("'group'"),
+    )
+
     chat: Mapped["Chat"] = relationship(back_populates="games")
     players: Mapped[list["Player"]] = relationship(
         back_populates="game", foreign_keys="[Player.game_id]"
@@ -167,6 +180,7 @@ class Game(BaseModel):
     winner: Mapped["Player | None"] = relationship(
         foreign_keys=[winner_player_id]
     )
+    duel_invites: Mapped[list["DuelInvite"]] = relationship(back_populates="game")
 
     __table_args__ = (Index("ix_game_chat_status", "chat_id", "status"),)
 
@@ -418,4 +432,60 @@ class Rule(BaseModel):
         CheckConstraint("answer_delay > 0", name="ck_rule_answer_delay"),
         CheckConstraint("vote_delay > 0", name="ck_rule_vote_delay"),
         Index("ix_rule_rules_gin", "rules", postgresql_using="gin"),
+    )
+
+
+class DuelInvite(BaseModel):
+    __tablename__ = "duel_invite"
+
+    invite_id: Mapped[int] = mapped_column(
+        Integer,
+        primary_key=True,
+        autoincrement=True,
+    )
+    token: Mapped[str] = mapped_column(
+        UUID(as_uuid=False),
+        nullable=False,
+        unique=True,
+        server_default=text("gen_random_uuid()"),
+    )
+    game_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("game.game_id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    inviter_telegram_id: Mapped[int] = mapped_column(
+        BigInteger,
+        nullable=False,
+    )
+    invitee_telegram_id: Mapped[int] = mapped_column(
+        BigInteger,
+        nullable=False,
+    )
+    status: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        server_default=text("'pending'"),
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=text("NOW()"),
+        nullable=False,
+    )
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+    )
+
+    mode: Mapped[GameModeEnum] = mapped_column(
+        nullable=False,
+        default=GameModeEnum.duel,
+        server_default=text("'duel'"),
+    )
+
+    game: Mapped["Game"] = relationship(back_populates="duel_invites")
+
+    __table_args__ = (
+        Index("ix_duel_invite_token", "token"),
+        Index("ix_duel_invite_game", "game_id"),
     )

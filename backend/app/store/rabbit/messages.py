@@ -25,6 +25,8 @@ class OutgoingKey(str, Enum):
     ROUND_RESULT = "round.result"
     PLAYER_JOINED = "player.joined"
     ERROR = "error"
+    DUEL_INVITE_SENT = "duel.invite_sent"
+    DUEL_INVITE_FAILED = "duel.invite_failed"
 
 
 @dataclass
@@ -187,6 +189,24 @@ class ErrorEvent(BaseMessage):
     original_key: str
     error_code: str
     error_message: str
+
+
+@dataclass
+class DuelInviteSentEvent(BaseMessage):
+    game_id: int
+    inviter_telegram_id: int
+    invitee_telegram_id: int
+    invitee_personal_chat_id: int
+    inviter_firstname: str
+    token: str
+
+
+@dataclass
+class DuelInviteFailedEvent(BaseMessage):
+    game_id: int
+    inviter_telegram_id: int
+    inviter_chat_id: int
+    invitee_telegram_id: int
 
 
 INCOMING_SCHEMA: dict[str, type[BaseMessage]] = {

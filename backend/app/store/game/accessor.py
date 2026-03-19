@@ -11,7 +11,9 @@ from app.base.base_accessor import BaseAccessor
 from app.store.database.models import (
     Chat,
     ChatTypeEnum,
+    DuelInvite,
     Game,
+    GameModeEnum,
     Player,
     Round,
     RoundEnum,
@@ -34,15 +36,21 @@ from app.store.game.dataclasses import (
     NotYourTurnError,
     WrongRoundStatusError,
     InvalidWordError,
-    AlreadyVotedError
+    DictionaryCheckError,
+    SystemConcededError,
+    AlreadyVotedError,
+    DuelInviteNotFoundError,
+    DuelInviteExpiredError,
 )
 
 from app.store.game.dataclasses import (
     GameStartResult,
     WordSubmitResult,
+    SoloWordSubmitResult,
     VoteResult,
     LobbyTimeoutResult,
-    RoundTimeoutResult
+    RoundTimeoutResult,
+    DuelInviteResult,
 )
 
 if TYPE_CHECKING:
@@ -176,14 +184,17 @@ class GameAccessor(BaseAccessor):
         game_id: int,
         player: Player,
         answer_delay: int,
+        time_decrement: int = 0,
+        round_number: int = 0,
     ) -> Round:
+        effective_delay = max(5, answer_delay - time_decrement * round_number)
         now = self._now()
         round_ = Round(
             game_id=game_id,
             current_player_id=player.player_id,
             word_id=None,
             started_at=now,
-            deadline_at=now + timedelta(seconds=answer_delay),
+            deadline_at=now + timedelta(seconds=effective_delay),
             status=RoundEnum.waiting_word,
         )
         session.add(round_)
@@ -279,8 +290,17 @@ class GameAccessor(BaseAccessor):
                 active_players, current_player.turn_order
             )
 
+        time_decrement = rule.rules.get("time_decrement", 0) if rule.rules else 0
+        next_round_number = await self._round_number(
+            session, game.game_id, base.round_id if hasattr(base, "round_id") else 0
+        )
         next_round = await self._create_round(
-            session, game.game_id, next_player, rule.answer_delay
+            session,
+            game.game_id,
+            next_player,
+            rule.answer_delay,
+            time_decrement=time_decrement,
+            round_number=next_round_number,
         )
         base.next_round_id = next_round.round_id
         base.next_telegram_id = next_player.user.telegram_id
@@ -295,10 +315,13 @@ class GameAccessor(BaseAccessor):
         telegram_id: int,
         username: str | None,
         firstname: str,
+        mode: str = "group",
+        language: str = "ru",
+        time_decrement: int = 0,
     ) -> tuple[int, int]:
         """
-        Создать новую игру в чате
-        Возвращает (game_id, telegram_id создателя)
+        Создать новую игру в чате.
+        Возвращает (game_id, telegram_id создателя).
         Raises: GameAlreadyExistsError
         """
         async with self._session() as session:
@@ -319,7 +342,11 @@ class GameAccessor(BaseAccessor):
                     session, telegram_id, chat_id, username, firstname
                 )
 
-                game = Game(chat_id=chat_id, status=StatusEnum.waiting)
+                game = Game(
+                    chat_id=chat_id,
+                    status=StatusEnum.waiting,
+                    mode=GameModeEnum(mode),
+                )
                 session.add(game)
                 await session.flush()
 
@@ -330,9 +357,52 @@ class GameAccessor(BaseAccessor):
                     is_active=True,
                 )
                 session.add(player)
-                await session.flush()
 
+                # Сохраняем language и time_decrement в правилах чата
+                rule = await self._get_rule(session, chat_id)
+                updated_rules = dict(rule.rules or {})
+                updated_rules["language"] = language
+                if time_decrement:
+                    updated_rules["time_decrement"] = time_decrement
+                rule.rules = updated_rules
+
+                # Для solo — сразу создаём системного игрока
+                if mode == "solo":
+                    sys_user = await self._get_or_create_system_user(
+                        session, chat_id
+                    )
+                    sys_player = Player(
+                        game_id=game.game_id,
+                        user_id=sys_user.user_id,
+                        turn_order=2,
+                        is_active=True,
+                    )
+                    session.add(sys_player)
+
+                await session.flush()
                 return game.game_id, telegram_id
+
+    async def _get_or_create_system_user(
+        self, session, chat_id: int
+    ) -> TgUser:
+        """Системный игрок для solo-режима (telegram_id=0)"""
+        result = await session.execute(
+            select(TgUser).where(
+                TgUser.telegram_id == 0,
+                TgUser.chat_id == chat_id,
+            )
+        )
+        user = result.scalar_one_or_none()
+        if user is None:
+            user = TgUser(
+                telegram_id=0,
+                chat_id=chat_id,
+                username=None,
+                firstname="System",
+            )
+            session.add(user)
+            await session.flush()
+        return user
 
     async def join_game(
         self,
@@ -431,10 +501,20 @@ class GameAccessor(BaseAccessor):
                         f"User {telegram_id} is not a player in game {game_id}"
                     )
 
-                if len(players) < self.MIN_PLAYERS:
+                # В solo-режиме достаточно одного живого игрока
+                # (системный уже добавлен при create_game)
+                min_required = (
+                    1
+                    if game.mode == GameModeEnum.solo
+                    else self.MIN_PLAYERS
+                )
+                human_count = sum(
+                    1 for p in players if p.user.telegram_id != 0
+                )
+                if human_count < min_required:
                     raise NotEnoughPlayersError(
-                        f"Need at least {self.MIN_PLAYERS} players, "
-                        f"got {len(players)}"
+                        f"Need at least {min_required} players, "
+                        f"got {human_count}"
                     )
 
                 rule = await self._get_rule(session, game.chat_id)
@@ -559,6 +639,25 @@ class GameAccessor(BaseAccessor):
                         f"Word '{word}' was already used in this game"
                     )
 
+                # Проверка словаря для solo/duel
+                if game.mode in (GameModeEnum.solo, GameModeEnum.duel):
+                    language = (rule.rules or {}).get("language", "ru")
+                    time_remaining_ms = max(
+                        0,
+                        int(
+                            (round_.deadline_at - self._now()).total_seconds()
+                            * 1000
+                        ),
+                    )
+                    valid = await self.app.store.dictionary.validate_word(
+                        word, language
+                    )
+                    if not valid:
+                        raise DictionaryCheckError(
+                            f"Word '{word}' not found in dictionary",
+                            time_remaining_ms=time_remaining_ms,
+                        )
+
                 new_word = Word(
                     player_id=player.player_id,
                     word=word,
@@ -567,6 +666,20 @@ class GameAccessor(BaseAccessor):
                 )
                 session.add(new_word)
                 await session.flush()
+
+                # solo/duel: пропускаем голосование, сразу принимаем
+                if game.mode in (GameModeEnum.solo, GameModeEnum.duel):
+                    new_word.vote_result = VoteEnum.accepted
+                    round_.word_id = new_word.word_id
+                    round_.status = RoundEnum.done
+
+                    return WordSubmitResult(
+                        word_id=new_word.word_id,
+                        word=new_word.word,
+                        chat_id=game.chat_id,
+                        round_id=round_.round_id,
+                        vote_deadline_at=self._now(),  # не используется
+                    )
 
                 now = self._now()
                 vote_deadline = now + timedelta(seconds=rule.vote_delay)
@@ -1161,12 +1274,378 @@ class GameAccessor(BaseAccessor):
                 return None
             return RuleSchema().dump(rule)
 
+    async def submit_system_word(self, game_id: int) -> SoloWordSubmitResult:
+        """
+        Автоматический ход системного игрока в solo-режиме.
+        Если система не может найти слово — капитулирует, игрок побеждает.
+        """
+        async with self._session() as session:
+            async with session.begin():
+                game_result = await session.execute(
+                    select(Game)
+                    .where(Game.game_id == game_id)
+                    .with_for_update()
+                )
+                game = game_result.scalar_one_or_none()
+                if game is None:
+                    raise GameNotFoundError(f"Game {game_id} not found")
+
+                rule = await self._get_rule(session, game.chat_id)
+                language = (rule.rules or {}).get("language", "ru")
+                time_decrement = (rule.rules or {}).get("time_decrement", 0)
+
+                # Найти текущий раунд (системный игрок)
+                round_ = await self._current_round(session, game_id)
+                if round_ is None or round_.status != RoundEnum.waiting_word:
+                    return SoloWordSubmitResult(
+                        word_id=0, word="", chat_id=game.chat_id, round_id=0
+                    )
+
+                # Проверяем, что сейчас ход системы
+                sys_player_result = await session.execute(
+                    select(Player)
+                    .join(TgUser, Player.user_id == TgUser.user_id)
+                    .where(
+                        Player.game_id == game_id,
+                        TgUser.telegram_id == 0,
+                        Player.is_active == True,
+                    )
+                )
+                sys_player = sys_player_result.scalar_one_or_none()
+                if sys_player is None:
+                    return SoloWordSubmitResult(
+                        word_id=0, word="", chat_id=game.chat_id, round_id=0
+                    )
+
+                if round_.current_player_id != sys_player.player_id:
+                    return SoloWordSubmitResult(
+                        word_id=0, word="", chat_id=game.chat_id, round_id=0
+                    )
+
+                # Определяем нужную букву
+                last_word_obj = await self._last_accepted_word(
+                    session, game_id
+                )
+                required_letter: str | None = None
+                if last_word_obj is not None:
+                    lw = last_word_obj.word
+                    i = 1
+                    required_letter = lw[-i].lower()
+                    while required_letter in ("ъ", "ы", "ь"):
+                        i += 1
+                        if i >= len(lw):
+                            required_letter = None
+                            break
+                        required_letter = lw[-i].lower()
+
+                # Собираем уже использованные слова
+                used_result = await session.execute(
+                    select(Word.word)
+                    .join(Player, Word.player_id == Player.player_id)
+                    .where(
+                        Player.game_id == game_id,
+                        Word.vote_result == VoteEnum.accepted,
+                    )
+                )
+                exclude = {w.lower() for (w,) in used_result.all()}
+
+                # Находим слово из словаря
+                system_word: str | None = None
+                if required_letter is not None:
+                    system_word = self.app.store.dictionary.find_word_for_system(
+                        required_letter, language, exclude
+                    )
+
+                active_players = await self._active_players(session, game_id)
+                round_number = await self._round_number(
+                    session, game_id, round_.round_id
+                )
+
+                if system_word is None:
+                    # Система капитулирует: деактивируем системного игрока
+                    sys_player.is_active = False
+                    sys_player.eliminated_round_id = round_.round_id
+                    round_.status = RoundEnum.timeout
+                    await session.flush()
+
+                    active_players = await self._active_players(
+                        session, game_id
+                    )
+                    winner = active_players[0]
+                    game.status = StatusEnum.finished
+                    game.winner_player_id = winner.player_id
+                    leaderboard = await self._build_leaderboard(
+                        session, game_id
+                    )
+                    return SoloWordSubmitResult(
+                        word_id=0,
+                        word="",
+                        chat_id=game.chat_id,
+                        round_id=round_.round_id,
+                        system_word=None,
+                        game_finished=True,
+                        winner_telegram_id=winner.user.telegram_id,
+                        leaderboard=leaderboard,
+                    )
+
+                # Записываем слово системы
+                sys_word_obj = Word(
+                    player_id=sys_player.player_id,
+                    word=system_word,
+                    response_time_ms=1000,
+                    vote_result=VoteEnum.accepted,
+                )
+                session.add(sys_word_obj)
+                round_.word_id = None  # будет обновлено ниже
+                round_.status = RoundEnum.done
+                await session.flush()
+
+                round_.word_id = sys_word_obj.word_id
+
+                # Следующий раунд — снова человек
+                next_player = self._next_player(active_players, sys_player)
+                next_round = await self._create_round(
+                    session,
+                    game_id,
+                    next_player,
+                    rule.answer_delay,
+                    time_decrement=time_decrement,
+                    round_number=round_number,
+                )
+
+                return SoloWordSubmitResult(
+                    word_id=sys_word_obj.word_id,
+                    word=system_word,
+                    chat_id=game.chat_id,
+                    round_id=round_.round_id,
+                    system_word=system_word,
+                    game_finished=False,
+                    next_round_id=next_round.round_id,
+                    next_deadline_at=next_round.deadline_at,
+                )
+
+    async def get_leaderboard(self, limit: int = 50) -> list[dict]:
+        """Глобальный лидерборд: победы, win_rate, среднее слово. Исключает telegram_id=0."""
+        async with self._session() as session:
+            result = await session.execute(
+                select(Player)
+                .join(TgUser, Player.user_id == TgUser.user_id)
+                .join(Game, Player.game_id == Game.game_id)
+                .where(
+                    TgUser.telegram_id != 0,
+                    Game.status == StatusEnum.finished,
+                )
+                .options(
+                    selectinload(Player.user),
+                    selectinload(Player.words),
+                )
+            )
+            players = list(result.scalars().all())
+
+        # Агрегируем по telegram_id
+        stats: dict[int, dict] = {}
+        for p in players:
+            tid = p.user.telegram_id
+            if tid not in stats:
+                stats[tid] = {
+                    "telegram_id": tid,
+                    "firstname": p.user.firstname,
+                    "username": p.user.username,
+                    "games": 0,
+                    "wins": 0,
+                    "total_words": 0,
+                    "total_word_len": 0,
+                }
+            s = stats[tid]
+            s["games"] += 1
+            accepted = [
+                w for w in p.words if w.vote_result == VoteEnum.accepted
+            ]
+            s["total_words"] += len(accepted)
+            s["total_word_len"] += sum(len(w.word) for w in accepted)
+
+        # Считаем победы через Game.winner_player_id
+        async with self._session() as session:
+            wins_result = await session.execute(
+                select(TgUser.telegram_id, func.count(Game.game_id))
+                .join(Player, Player.user_id == TgUser.user_id)
+                .join(Game, Game.winner_player_id == Player.player_id)
+                .where(TgUser.telegram_id != 0)
+                .group_by(TgUser.telegram_id)
+            )
+            for tid, win_count in wins_result.all():
+                if tid in stats:
+                    stats[tid]["wins"] = win_count
+
+        rows = []
+        for s in stats.values():
+            games = s["games"] or 1
+            rows.append(
+                {
+                    "telegram_id": s["telegram_id"],
+                    "firstname": s["firstname"],
+                    "username": s["username"],
+                    "games": s["games"],
+                    "wins": s["wins"],
+                    "win_rate": round(s["wins"] / games, 3),
+                    "avg_word_len": (
+                        round(s["total_word_len"] / s["total_words"], 2)
+                        if s["total_words"]
+                        else 0.0
+                    ),
+                    "total_words": s["total_words"],
+                }
+            )
+        rows.sort(key=lambda r: (-r["wins"], -r["win_rate"], -r["total_words"]))
+        return rows[:limit]
+
+    async def find_user_by_username(
+        self, username: str, chat_id: int
+    ) -> dict | None:
+        """Поиск пользователя по username в личном чате (для invite)."""
+        async with self._session() as session:
+            result = await session.execute(
+                select(TgUser).where(
+                    TgUser.username == username,
+                    TgUser.chat_id == chat_id,
+                )
+            )
+            user = result.scalar_one_or_none()
+            if user is None:
+                return None
+            return {
+                "telegram_id": user.telegram_id,
+                "username": user.username,
+                "firstname": user.firstname,
+            }
+
+    async def create_duel_invite(
+        self,
+        game_id: int,
+        inviter_telegram_id: int,
+        invitee_telegram_id: int,
+        ttl: int = 86400,
+    ) -> DuelInviteResult:
+        """Создать приглашение на дуэль. Возвращает DuelInviteResult с токеном."""
+        from datetime import timezone as tz
+
+        async with self._session() as session:
+            async with session.begin():
+                now = self._now()
+                invite = DuelInvite(
+                    game_id=game_id,
+                    inviter_telegram_id=inviter_telegram_id,
+                    invitee_telegram_id=invitee_telegram_id,
+                    status="pending",
+                    created_at=now,
+                    expires_at=now + timedelta(seconds=ttl),
+                )
+                session.add(invite)
+                await session.flush()
+                return DuelInviteResult(
+                    invite_id=invite.invite_id,
+                    token=invite.token,
+                    game_id=game_id,
+                )
+
+    async def accept_duel_invite(
+        self,
+        token: str,
+        telegram_id: int,
+        chat_id: int,
+        username: str | None,
+        firstname: str,
+    ) -> int:
+        """
+        Принять приглашение на дуэль по токену.
+        Возвращает game_id.
+        Raises: DuelInviteNotFoundError, DuelInviteExpiredError,
+                PlayerAlreadyInGameError
+        """
+        async with self._session() as session:
+            async with session.begin():
+                invite_result = await session.execute(
+                    select(DuelInvite)
+                    .where(DuelInvite.token == token)
+                    .with_for_update()
+                )
+                invite = invite_result.scalar_one_or_none()
+                if invite is None:
+                    raise DuelInviteNotFoundError(
+                        f"Invite {token} not found"
+                    )
+                if invite.status != "pending":
+                    raise DuelInviteExpiredError(
+                        f"Invite {token} is already {invite.status}"
+                    )
+                if self._now() > invite.expires_at:
+                    invite.status = "expired"
+                    raise DuelInviteExpiredError(
+                        f"Invite {token} has expired"
+                    )
+
+                invite.status = "accepted"
+
+                # Присоединяем игрока к игре
+                game_result = await session.execute(
+                    select(Game)
+                    .where(Game.game_id == invite.game_id)
+                    .with_for_update()
+                )
+                game = game_result.scalar_one_or_none()
+                if game is None:
+                    raise GameNotFoundError(
+                        f"Game {invite.game_id} not found"
+                    )
+
+                chat_result = await session.execute(
+                    select(Chat).where(Chat.chat_id == game.chat_id)
+                )
+                chat = chat_result.scalar_one_or_none()
+                chat_type = chat.type.value if chat else "private"
+
+                await self._get_or_create_chat(
+                    session, chat_id, "private"
+                )
+                user = await self._get_or_create_tg_user(
+                    session, telegram_id, game.chat_id, username, firstname
+                )
+
+                already = await session.execute(
+                    select(Player).where(
+                        Player.game_id == game.game_id,
+                        Player.user_id == user.user_id,
+                    )
+                )
+                if already.scalar_one_or_none() is not None:
+                    raise PlayerAlreadyInGameError(
+                        f"User {telegram_id} already in game {game.game_id}"
+                    )
+
+                count_result = await session.execute(
+                    select(func.count(Player.player_id)).where(
+                        Player.game_id == game.game_id
+                    )
+                )
+                turn_order = count_result.scalar_one() + 1
+
+                player = Player(
+                    game_id=game.game_id,
+                    user_id=user.user_id,
+                    turn_order=turn_order,
+                    is_active=True,
+                )
+                session.add(player)
+                return game.game_id
+
     async def update_rule(
         self,
         chat_id: int,
         answer_delay: int,
         vote_delay: int,
         vote_threshold: float,
+        language: str | None = None,
+        time_decrement: int | None = None,
     ) -> dict:
         """Обновить или создать правила чата"""
         from app.game_web.schemes import RuleSchema
@@ -1177,5 +1656,11 @@ class GameAccessor(BaseAccessor):
                 rule.answer_delay = answer_delay
                 rule.vote_delay = vote_delay
                 rule.vote_threshold = vote_threshold
+                updated = dict(rule.rules or {})
+                if language is not None:
+                    updated["language"] = language
+                if time_decrement is not None:
+                    updated["time_decrement"] = time_decrement
+                rule.rules = updated
                 await session.flush()
                 return RuleSchema().dump(rule)
