@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING
 
 from app.context import ActiveRound
 from app.rabbit.messages import (
+    DuelInviteFailedEvent,
+    DuelInviteSentEvent,
     ErrorEvent,
     GameCancelledEvent,
     GameFinishedEvent,
@@ -52,6 +54,10 @@ class BackendEventHandler:
                 await self._on_game_cancelled(event)
             elif routing_key == OutgoingKey.ERROR:
                 await self._on_error(event)
+            elif routing_key == OutgoingKey.DUEL_INVITE_SENT:
+                await self._on_duel_invite_sent(event)
+            elif routing_key == OutgoingKey.DUEL_INVITE_FAILED:
+                await self._on_duel_invite_failed(event)
             else:
                 self.logger.warning(
                     "No handler for routing_key='%s'", routing_key
@@ -272,6 +278,31 @@ class BackendEventHandler:
             )
 
         await self.tg.send_message(event.chat_id, text)
+
+    async def _on_duel_invite_sent(self, event: DuelInviteSentEvent) -> None:
+        keyboard = [
+            [
+                {
+                    "text": "✅ Принять вызов",
+                    "callback_data": f"duel_accept:{event.token}",
+                },
+            ]
+        ]
+        text = (
+            f"⚔️ {event.inviter_firstname} вызывает вас на дуэль в игру слов!\n"
+            f"Нажмите кнопку ниже, чтобы принять."
+        )
+        await self.tg.send_message(
+            event.invitee_personal_chat_id,
+            text,
+            inline_keyboard=keyboard,
+        )
+
+    async def _on_duel_invite_failed(self, event: DuelInviteFailedEvent) -> None:
+        await self.tg.send_message(
+            event.inviter_chat_id,
+            "❌ Не удалось отправить приглашение: игрок ещё не запустил бота.",
+        )
 
     def _mention(self, telegram_id: int) -> str:
         name = self.ctx.users.get(telegram_id, str(telegram_id))
