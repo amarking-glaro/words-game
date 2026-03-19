@@ -6,8 +6,9 @@ import os
 from asyncio import Queue
 
 import yaml
-from aiohttp import TCPConnector
+from aiohttp import TCPConnector, web
 from aiohttp.client import ClientSession
+from app.auth.http_server import create_auth_app
 from app.context import BotContext
 from app.handlers.event_handler import BackendEventHandler
 from app.handlers.tg_handler import TGUpdateHandler
@@ -75,6 +76,7 @@ async def main() -> None:
     broker = raw_config["broker"]
     bot_token = read_secret("TG_BOT_TOKEN")
     rabbit_password = read_secret("RABBIT_PASSWORD")
+    jwt_secret = read_secret("MINI_APP_JWT_SECRET")
     rabbit_url = (
         f"amqp://{broker['user']}:{rabbit_password}"
         f"@{broker['host']}:{broker['port']}/"
@@ -88,6 +90,13 @@ async def main() -> None:
         rabbit_url=rabbit_url,
         queue=Queue(),
     )
+
+    auth_app = create_auth_app(bot_token=bot_token, jwt_secret=jwt_secret)
+    auth_runner = web.AppRunner(auth_app)
+    await auth_runner.setup()
+    auth_port = int(os.environ.get("AUTH_PORT", "8081"))
+    await web.TCPSite(auth_runner, "0.0.0.0", auth_port).start()
+    logger.info("Auth server started on port %d", auth_port)
 
     session = ClientSession(connector=TCPConnector(ssl=False))
     try:
@@ -124,6 +133,7 @@ async def main() -> None:
             logger.info("Bot stopped")
     finally:
         await session.close()
+        await auth_runner.cleanup()
 
 
 if __name__ == "__main__":

@@ -60,6 +60,7 @@ class Config:
     database: DatabaseConfig | None = None
     broker: Broker | None = None
     cors: CorsConfig | None = None
+    mini_app_jwt_secret: str | None = None
 
 
 def read_secret(name: str) -> str:
@@ -79,8 +80,18 @@ def read_secret(name: str) -> str:
 def setup_config(app: "Application", config_path: str):
     with open(config_path, "r") as f:
         raw_config = yaml.safe_load(f)
-    DB_PASSWORD = read_secret("DB_PASSWORD")
-    RABBIT_PASSWORD = read_secret("RABBIT_PASSWORD")
+    try:
+        DB_PASSWORD = read_secret("DB_PASSWORD")
+    except RuntimeError:
+        DB_PASSWORD = raw_config["database"].get("password", "")
+    try:
+        RABBIT_PASSWORD = read_secret("RABBIT_PASSWORD")
+    except RuntimeError:
+        RABBIT_PASSWORD = raw_config["broker"].get("password", "")
+    try:
+        MINI_APP_JWT_SECRET = read_secret("MINI_APP_JWT_SECRET")
+    except RuntimeError:
+        MINI_APP_JWT_SECRET = None
     raw_config["database"]["password"] = DB_PASSWORD
     raw_config["broker"]["password"] = RABBIT_PASSWORD
     cors_raw = raw_config.get("cors", {})
@@ -100,4 +111,5 @@ def setup_config(app: "Application", config_path: str):
         cors=CorsConfig(
             allowed_origins=cors_raw.get("allowed_origins", []),
         ),
+        mini_app_jwt_secret=MINI_APP_JWT_SECRET,
     )
