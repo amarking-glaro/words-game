@@ -8,6 +8,7 @@ class RuleSchema(Schema):
     answer_delay = fields.Int()
     vote_delay = fields.Int()
     vote_threshold = fields.Float()
+    rules = fields.Dict(allow_none=True)
 
 
 class ChatSchema(Schema):
@@ -60,6 +61,7 @@ class GameListItemSchema(Schema):
     chat_id = fields.Int()
     created_at = fields.Function(lambda obj: obj.created_at.isoformat())
     status = fields.Function(lambda obj: obj.status.value)
+    mode = fields.Function(lambda obj: obj.mode.value)
     winner_player_id = fields.Int(allow_none=True)
     player_count = fields.Function(lambda obj: len(obj.players))
 
@@ -69,6 +71,7 @@ class GameDetailSchema(Schema):
     chat_id = fields.Int()
     created_at = fields.Function(lambda obj: obj.created_at.isoformat())
     status = fields.Function(lambda obj: obj.status.value)
+    mode = fields.Function(lambda obj: obj.mode.value)
     winner_player_id = fields.Int(allow_none=True)
     players = fields.List(fields.Nested(PlayerSchema))
     rounds = fields.List(fields.Nested(RoundSchema))
@@ -111,6 +114,27 @@ class WordSubmitResponseSchema(Schema):
     )
 
 
+class WordSubmitInvalidResponseSchema(Schema):
+    status = fields.Str()
+    time_remaining_ms = fields.Int()
+
+
+class SoloWordSubmitResponseSchema(Schema):
+    word_id = fields.Int()
+    word = fields.Str()
+    round_id = fields.Int()
+    system_word = fields.Str(allow_none=True)
+    game_finished = fields.Bool()
+    winner_telegram_id = fields.Int(allow_none=True)
+    leaderboard = fields.List(fields.Dict())
+    next_round_id = fields.Int(allow_none=True)
+    next_deadline_at = fields.Function(
+        lambda obj: obj.next_deadline_at.isoformat()
+        if obj.next_deadline_at
+        else None
+    )
+
+
 class VoteResponseSchema(Schema):
     voting_closed = fields.Bool()
     accepted = fields.Bool(allow_none=True)
@@ -134,6 +158,23 @@ class VoteResponseSchema(Schema):
     leaderboard = fields.List(fields.Dict())
 
 
+class LeaderboardEntrySchema(Schema):
+    telegram_id = fields.Int()
+    firstname = fields.Str()
+    username = fields.Str(allow_none=True)
+    games = fields.Int()
+    wins = fields.Int()
+    win_rate = fields.Float()
+    avg_word_len = fields.Float()
+    total_words = fields.Int()
+
+
+class DuelInviteResponseSchema(Schema):
+    invite_id = fields.Int()
+    token = fields.Str()
+    game_id = fields.Int()
+
+
 # request schemes
 
 class GameCreateRequestSchema(Schema):
@@ -142,34 +183,27 @@ class GameCreateRequestSchema(Schema):
         required=True,
         validate=validate.OneOf(["private", "group", "supergroup"]),
     )
-    telegram_id = fields.Int(required=True)
-    username = fields.Str(load_default=None, allow_none=True)
-    firstname = fields.Str(required=True)
+    mode = fields.Str(
+        load_default="group",
+        validate=validate.OneOf(["group", "solo", "duel"]),
+    )
+    language = fields.Str(
+        load_default="ru",
+        validate=validate.OneOf(["ru", "en", "es", "pt"]),
+    )
+    time_decrement = fields.Int(load_default=0, validate=validate.Range(min=0))
 
 
 class GameJoinRequestSchema(Schema):
     chat_id = fields.Int(required=True)
-    telegram_id = fields.Int(required=True)
-    username = fields.Str(load_default=None, allow_none=True)
-    firstname = fields.Str(required=True)
-
-
-class GameStartRequestSchema(Schema):
-    telegram_id = fields.Int(required=True)
-
-
-class GameStopRequestSchema(Schema):
-    telegram_id = fields.Int(required=True)
 
 
 class WordSubmitRequestSchema(Schema):
-    telegram_id = fields.Int(required=True)
     word = fields.Str(required=True, validate=validate.Length(min=1, max=100))
     response_time_ms = fields.Int(required=True, validate=validate.Range(min=1))
 
 
 class VoteRequestSchema(Schema):
-    telegram_id = fields.Int(required=True)
     word_id = fields.Int(required=True)
     vote = fields.Bool(required=True)
 
@@ -180,3 +214,17 @@ class RuleUpdateRequestSchema(Schema):
     vote_threshold = fields.Float(
         required=True, validate=validate.Range(min=0.001, max=1.0)
     )
+    language = fields.Str(
+        load_default=None,
+        validate=validate.OneOf(["ru", "en", "es", "pt"]),
+        allow_none=True,
+    )
+    time_decrement = fields.Int(
+        load_default=None, validate=validate.Range(min=0), allow_none=True
+    )
+
+
+class DuelInviteRequestSchema(Schema):
+    invitee_telegram_id = fields.Int(load_default=None, allow_none=True)
+    invitee_username = fields.Str(load_default=None, allow_none=True)
+    game_id = fields.Int(required=True)
