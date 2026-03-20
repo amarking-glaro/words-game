@@ -1,40 +1,47 @@
-import { makeAutoObservable } from 'mobx';
-import { observer, useLocalObservable } from 'mobx-react-lite';
-import { Button } from 'antd';
+import React, { useEffect } from 'react';
+import { RouterProvider } from 'react-router';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { observer } from 'mobx-react-lite';
+import { queryClient } from 'api/queryClient';
+import { router } from 'config/router/router';
+import { rootStore } from 'store/globals/root/RootStore';
 
-import viteLogo from '/kts.svg'
+rootStore.routerStore.setRouter(router as never);
 
-import s from './App.module.css'
+const App: React.FC = () => {
+  const { authStore } = rootStore;
 
-class Counter {
-  count: number = 0
+  useEffect(() => {
+    window.Telegram?.WebApp?.ready();
+    window.Telegram?.WebApp?.expand();
+    void authStore.init();
+  }, [authStore]);
 
-  constructor(initial: number = 0) {
-    this.count = initial
-
-    makeAutoObservable(this)
-
-    this.increment = this.increment.bind(this)
+  if (!authStore.isReady) {
+    return (
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100lvh', color: 'var(--color-text-secondary)' }}>
+        Загрузка...
+      </div>
+    );
   }
 
-  increment() {
-    this.count++
+  if (!authStore.token) {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100lvh', gap: '12px', padding: '24px', textAlign: 'center' }}>
+        <div style={{ fontSize: '48px' }}>✈️</div>
+        <div style={{ color: 'var(--color-text)', fontSize: '18px', fontWeight: 600 }}>Открой приложение через Telegram</div>
+        {authStore.error && (
+          <div style={{ color: 'var(--color-error)', fontSize: '13px' }}>{authStore.error}</div>
+        )}
+      </div>
+    );
   }
-}
-
-function App() {
-  const counter = useLocalObservable(() => new Counter())
 
   return (
-    <div className={s.app}>
-      <img src={viteLogo} className={s.logo} alt="logo" />
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>
+  );
+};
 
-
-      <Button onClick={counter.increment}>
-        count is {counter.count}
-      </Button>
-    </div>
-  )
-}
-
-export default observer(App)
+export default observer(App);

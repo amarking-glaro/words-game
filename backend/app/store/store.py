@@ -35,7 +35,7 @@ def setup_store(app: "Application"):
 
 async def _start_store(app: "Application"):
     app.store.http_session = aiohttp.ClientSession()
-    await app.store.dictionary.connect()
+    await app.store.dictionary.connect(app)
 
 
 async def _stop_store(app: "Application"):

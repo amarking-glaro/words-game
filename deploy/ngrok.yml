@@ -1,0 +1,10 @@
+version: "3"
+
+agent:
+  authtoken: 3BCYVIy3fhnPb27MKK3mRjQ48ju_4UsMbMaxiZdznbK4r8PRf
+
+tunnels:
+  miniapp:
+    proto: http
+    addr: 3000
+    domain: ionospheric-unceriferous-pauline.ngrok-free.dev

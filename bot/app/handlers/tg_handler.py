@@ -22,11 +22,13 @@ if TYPE_CHECKING:
 CMD_NEW_GAME = "/new_game"
 CMD_STOP_GAME = "/stop_game"
 CMD_HELP = "/help"
+CMD_START = "/start"
 
 
 class TGUpdateHandler:
-    def __init__(self, ctx: BotContext) -> None:
+    def __init__(self, ctx: BotContext, mini_app_url: str = "") -> None:
         self.ctx = ctx
+        self.mini_app_url = mini_app_url
         self.logger = getLogger(__name__)
 
     @property
@@ -65,6 +67,10 @@ class TGUpdateHandler:
         firstname = msg.from_.first_name
 
         self.ctx.users[telegram_id] = f"@{username}" if username else firstname
+
+        if text.startswith(CMD_START):
+            await self._cmd_start(chat_id)
+            return
 
         if text.startswith(CMD_NEW_GAME):
             await self._cmd_new_game(
@@ -155,6 +161,18 @@ class TGUpdateHandler:
             IncomingKey.GAME_STOP,
             GameStopCommand(chat_id=chat_id, telegram_id=telegram_id),
         )
+
+    async def _cmd_start(self, chat_id: int) -> None:
+        if self.mini_app_url:
+            await self.tg.send_message(
+                chat_id,
+                "👋 Привет! Нажми кнопку, чтобы открыть игру:",
+                inline_keyboard=[[
+                    {"text": "🎮 Играть", "web_app": {"url": self.mini_app_url}}
+                ]],
+            )
+        else:
+            await self._cmd_help(chat_id)
 
     async def _cmd_help(self, chat_id: int) -> None:
         text = (

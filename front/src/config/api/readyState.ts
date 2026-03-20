@@ -1,0 +1,16 @@
+export const API_READY_STATE = {
+  getGames: true,
+  createGame: true,
+  getGame: true,
+  joinGame: true,
+  startGame: true,
+  stopGame: true,
+  submitWord: true,
+  vote: true,
+  getRules: true,
+  updateRules: true,
+  getLeaderboard: true,
+  searchUser: true,
+  createDuelInvite: true,
+  acceptDuelInvite: true,
+} as const;

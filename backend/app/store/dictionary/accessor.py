@@ -19,7 +19,7 @@ class DictionaryAccessor(BaseAccessor):
     def __init__(self, app: "Application") -> None:
         super().__init__(app)
 
-    async def connect(self) -> None:
+    async def connect(self, app: "Application") -> None:
         for lang in ("en", "ru", "es", "pt"):
             path = _WORD_LISTS_DIR / f"{lang}.txt"
             if path.exists():

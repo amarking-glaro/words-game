@@ -85,7 +85,7 @@ class UpdateObject:
 @dataclass
 class GetUpdatesResponse:
     ok: bool
-    result: list[UpdateObject]
+    result: list[UpdateObject] = field(default_factory=list)
 
     Schema: ClassVar[type[Schema]] = Schema
 

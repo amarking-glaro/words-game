@@ -143,6 +143,14 @@ class GameCollectionView(GameWebView):
                 ),
             )
             self.scheduler.schedule(result.first_round_id, result.deadline_at)
+
+            # Если первый ход у системного игрока — ходим сразу
+            if result.first_telegram_id == 0:
+                try:
+                    await self.store.game.submit_system_word(game_id)
+                except Exception:
+                    pass  # игра продолжается даже если системный игрок не нашёл слово
+
             return json_response(
                 data=GameStartResponseSchema().dump(result)
             )

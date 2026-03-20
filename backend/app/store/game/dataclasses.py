@@ -84,6 +84,10 @@ class WordSubmitResult:
     chat_id: int
     round_id: int
     vote_deadline_at: datetime
+    # solo/duel only
+    next_round_id: int | None = None
+    next_telegram_id: int | None = None
+    next_deadline_at: datetime | None = None
 
 
 @dataclass

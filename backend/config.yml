@@ -7,6 +7,7 @@ cors:
   allowed_origins:
     - "http://localhost:5173"
     - "http://127.0.0.1:5173"
+    - "https://ionospheric-unceriferous-pauline.ngrok-free.dev"
 admin:
   email: admin@admin.com
   password: admin_radmin

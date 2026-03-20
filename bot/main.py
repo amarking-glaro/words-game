@@ -103,7 +103,8 @@ async def main() -> None:
         tg_accessor = TGApiAccessor(ctx, session)
         publisher = RabbitPublisher(ctx)
         consumer = RabbitConsumer(ctx)
-        tg_handler = TGUpdateHandler(ctx)
+        mini_app_url = os.environ.get("MINI_APP_URL", "")
+        tg_handler = TGUpdateHandler(ctx, mini_app_url=mini_app_url)
         event_handler = BackendEventHandler(ctx)
 
         ctx.tg_accessor = tg_accessor

@@ -1,0 +1,114 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  min-height: 100lvh;
+  padding: var(--spacing-xl);
+  gap: var(--spacing-xl);
+}
+
+.loading {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text-secondary);
+}
+
+.hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--spacing-sm);
+  text-align: center;
+  padding-top: var(--spacing-xl);
+}
+
+.resultIcon {
+  font-size: 80px;
+  line-height: 1;
+}
+
+.resultTitle {
+  margin: 0;
+  font-size: var(--font-size-xxl);
+  font-weight: 700;
+}
+
+.winnerName {
+  margin: 0;
+  font-size: var(--font-size-lg);
+  color: var(--color-text-secondary);
+}
+
+.leaderboard {
+  background: var(--color-surface);
+  border-radius: var(--radius-lg);
+  padding: var(--spacing-md);
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+}
+
+.tableTitle {
+  margin: 0 0 var(--spacing-xs);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-sm);
+  border-radius: var(--radius-sm);
+}
+
+.row_winner {
+  background: rgba(108, 99, 255, 0.15);
+  border: 1px solid var(--color-accent);
+}
+
+.rank {
+  font-size: var(--font-size-lg);
+  width: 28px;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.playerName {
+  flex: 1;
+  font-size: var(--font-size-md);
+  font-weight: 500;
+}
+
+.eliminated {
+  font-size: var(--font-size-sm);
+  color: var(--color-error);
+  opacity: 0.7;
+}
+
+.actions {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md);
+}
+
+.playAgainBtn {
+  padding: var(--spacing-md);
+  background: var(--color-accent);
+  border: none;
+  border-radius: var(--radius-md);
+  color: #fff;
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.playAgainBtn:hover {
+  background: var(--color-accent-hover);
+}

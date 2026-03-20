@@ -65,6 +65,8 @@
     { "source": "game_events", "vhost": "/", "destination": "bot_events", "destination_type": "queue", "routing_key": "word.submit_result", "arguments": {} },
     { "source": "game_events", "vhost": "/", "destination": "bot_events", "destination_type": "queue", "routing_key": "round.result",       "arguments": {} },
     { "source": "game_events", "vhost": "/", "destination": "bot_events", "destination_type": "queue", "routing_key": "player.joined",      "arguments": {} },
-    { "source": "game_events", "vhost": "/", "destination": "bot_events", "destination_type": "queue", "routing_key": "error",              "arguments": {} }
+    { "source": "game_events", "vhost": "/", "destination": "bot_events", "destination_type": "queue", "routing_key": "error",              "arguments": {} },
+    { "source": "game_events", "vhost": "/", "destination": "bot_events", "destination_type": "queue", "routing_key": "duel.invite_sent",   "arguments": {} },
+    { "source": "game_events", "vhost": "/", "destination": "bot_events", "destination_type": "queue", "routing_key": "duel.invite_failed",  "arguments": {} }
   ]
 }

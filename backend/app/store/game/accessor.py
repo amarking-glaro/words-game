@@ -673,12 +673,49 @@ class GameAccessor(BaseAccessor):
                     round_.word_id = new_word.word_id
                     round_.status = RoundEnum.done
 
+                    # Загружаем активных игроков для создания следующего раунда
+                    active_result = await session.execute(
+                        select(Player)
+                        .join(TgUser, Player.user_id == TgUser.user_id)
+                        .where(
+                            Player.game_id == game_id,
+                            Player.is_active == True,
+                        )
+                        .options(selectinload(Player.user))
+                    )
+                    active_players = list(active_result.scalars())
+
+                    # Определяем следующего игрока и создаём раунд
+                    next_round_id: int | None = None
+                    next_deadline: datetime | None = None
+                    next_telegram_id: int | None = None
+                    if len(active_players) > 1:
+                        next_player = self._next_player(active_players, player)
+                        time_decrement = rule.rules.get("time_decrement", 0) if rule.rules else 0
+                        next_round_num = await self._round_number(
+                            session, game_id, round_.round_id
+                        )
+                        next_round = await self._create_round(
+                            session,
+                            game_id,
+                            next_player,
+                            rule.answer_delay,
+                            time_decrement=time_decrement,
+                            round_number=next_round_num,
+                        )
+                        next_round_id = next_round.round_id
+                        next_deadline = next_round.deadline_at
+                        next_telegram_id = next_player.user.telegram_id
+
                     return WordSubmitResult(
                         word_id=new_word.word_id,
                         word=new_word.word,
                         chat_id=game.chat_id,
                         round_id=round_.round_id,
-                        vote_deadline_at=self._now(),  # не используется
+                        vote_deadline_at=self._now(),
+                        next_round_id=next_round_id,
+                        next_deadline_at=next_deadline,
+                        next_telegram_id=next_telegram_id,
                     )
 
                 now = self._now()
@@ -1351,6 +1388,14 @@ class GameAccessor(BaseAccessor):
 
                 # Находим слово из словаря
                 system_word: str | None = None
+                if required_letter is None:
+                    # Первый ход — берём любое случайное слово
+                    import random as _random
+                    candidates = [
+                        w for w in self.app.store.dictionary.WORD_LISTS.get(language, [])
+                        if w.lower() not in exclude
+                    ]
+                    system_word = _random.choice(candidates) if candidates else None
                 if required_letter is not None:
                     system_word = self.app.store.dictionary.find_word_for_system(
                         required_letter, language, exclude
