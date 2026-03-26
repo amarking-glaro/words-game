@@ -8,4 +8,4 @@
 6. Игра длится до тех пор, пока не останется 1 игрок.
 
 # Об авторе
-Антон Маркин -- antoni-marki@mail.ru -- @drhnam
+antoni-marki@mail.ru -- @drhnam
